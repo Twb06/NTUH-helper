@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         NTUH Progress Note Filler
 // @namespace    http://tampermonkey.net/
-// @version      1.81
+// @version      1.82
 // @description  從筆記區自動解析病程筆記並填入 Progress Note / Weekly Summary 欄位，模板改為下拉選單統一管理：Duty note / Primary note 於首次使用時種入 localStorage，與使用者自訂模板一視同仁（皆可新增/編輯/刪除/匯出匯入，並可「加回預設」取回原始版本），管理視窗左側清單可拖曳調整上下順序、同步到下拉選單，選好按「填入」即自動新增 note、貼上並暫存。今日更新／填入progress／填入weekly 三鍵按下時自動抓取 primary note（免先手動抓）；填入progress/weekly 並自動點「新增Progress/Weekly」開表單、確認 PAP 展開後填入。「抓取全部data」按鈕手動觸發 data-helper 引擎，取回十一來源（生命徵象/導管/照會/飲食/護理交班筆記/今日護理紀錄/影像/藥歷/處方/檢驗），以右側區塊＋左側兩區塊（交班筆記/今日護理紀錄）呈現。筆記須符合 primary note 格式（含 [Today's Events] / [Course] / [Assessment] / [Diagnosis] / [Plans] 區塊）。需搭配 progress-note-data-helper 使用。「📥 Ditto admission note」按鈕不需 primary note：直接以 GetNoteTableContent 取回入院紀錄，臆斷→Problem、O:/Objective:→Assessment、最底下的 P:/Plan:→Plan，新增 progress 貼入 PAP 後按確認。「匯出到交班單」把 primary note 整理成交班單欄位並暫存，收集完可下載橫向 A4 的 Excel，每位病人一頁。
 // @author       潘岳彤
 // @match        https://ihisaw.ntuh.gov.tw/WebApplication/InPatient/Ward/InsertProgressNoteContent.aspx*
 // @match        https://hchihisaw.ntuh.gov.tw/WebApplication/InPatient/Ward/InsertProgressNoteContent.aspx*
 // @require      https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/lib/news2.js
 // @require      https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/lib/handover-sheet.js
+// @require      https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/lib/ntuh-asmx.js
 // @updateURL    https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/progress-note-filler.user.js
 // @downloadURL  https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/progress-note-filler.user.js
 // @grant        none
@@ -610,8 +611,10 @@ After the admission, the patient was in stable condition, the physical examinati
         return requests.slice(0, 12);
     }
 
-    function buildNoteTableBody(req) {
-        return JSON.stringify({
+    // Notes.asmx 的 payload（物件）。走共用 lib 時由 NTUHAsmx.call 負責 stringify，
+    // 自己 fetch 的分支才補 JSON.stringify —— 同一份 body 不可以 stringify 兩次。
+    function buildNoteTablePayload(req) {
+        return {
             jsonstring: JSON.stringify({
                 AccountIdse: req.accountIdse,
                 CaseSeqNo: req.caseSeqNo,
@@ -621,10 +624,37 @@ After the admission, the patient was in stable condition, the physical examinati
                 CompleteFlag: req.completeFlag
             }),
             notetype: ADMISSION_NOTE_TYPE
-        });
+        };
     }
 
+    function buildNoteTableBody(req) {
+        return JSON.stringify(buildNoteTablePayload(req));
+    }
+
+    // asmx 內層物件 → { text, meta }（兩條路徑共用，結果必須一致）
+    function toNoteTableResult(inner) {
+        if (!inner || typeof inner !== 'object') return { text: '', meta: null };
+        const text = inner.HTMLTable ? noteHtmlToText(inner.HTMLTable) : String(inner.Content || '').trim();
+        return { text: text, meta: inner };
+    }
+
+    // 逐次候選請求，逾時上限放寬（這個端點偶爾慢，但 12 個候選不能無限等）
+    const NOTE_TABLE_TIMEOUT_MS = 20000;
+
+    // 有共用 lib（Tampermonkey 以外部資源載入）就走 lib：逾時／併發上限／進行中去重；
+    // DevTools 單檔版沒有 lib（建置時不內嵌外部檔案），所以保留原本的 fetch 分支，
+    // 行為與舊版完全相同。注意：這裡的註解不要寫出外部資源標記的字樣，
+    // tools/audit-snippets.js 會把它當成單檔殘留外部資源而讓 CI 變紅。
     async function requestNoteTable(req) {
+        const lib = window.NTUHAsmx;
+        if (lib && typeof lib.call === 'function') {
+            const inner = await lib.call({
+                url: (window.location.origin || '') + NOTE_TABLE_URL,
+                body: buildNoteTablePayload(req),
+                timeoutMs: NOTE_TABLE_TIMEOUT_MS
+            });
+            return toNoteTableResult(inner);
+        }
         const res = await fetch(NOTE_TABLE_URL, {
             method: 'POST',
             credentials: 'include',
@@ -637,10 +667,7 @@ After the admission, the patient was in stable condition, the physical examinati
         });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const outer = await res.json();
-        const inner = typeof outer.d === 'string' ? JSON.parse(outer.d) : outer.d;
-        if (!inner) return { text: '', meta: null };
-        const text = inner.HTMLTable ? noteHtmlToText(inner.HTMLTable) : String(inner.Content || '').trim();
-        return { text: text, meta: inner };
+        return toNoteTableResult(typeof outer.d === 'string' ? JSON.parse(outer.d) : outer.d);
     }
 
     // 入院日期比對：避免候選 CaseSeqNo 抓到「別次住院」的入院紀錄
