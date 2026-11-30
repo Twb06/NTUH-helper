@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         NTUH 查房單
 // @namespace    https://github.com/Twb06/NTUH-helper
-// @version      1.6.2
-// @description  病房列表一鍵產生可編輯、可列印的 A4 查房單（一頁 11 位）：帶入病人資料及預出院／已出院日期，CR／VS 分列自動配對姓名、員編與簡碼，可新增或選擇僅此頁／所有頁面移除；右側資料塊可拖入同一病人欄位，手動填寫與人員增刪選擇自動暫存
+// @version      1.7.0
+// @description  病房列表一鍵產生可編輯、可列印的 A4 查房單：自動帶入病人資料，CR／VS 人員可增刪；待辦儲存格可上下、左右合併，方框可切換空白、打勾、叉叉與塗滿。支援 JSON 匯出／匯入，衝突時並列比較同一病人的本機與備份內容；右側資料可拖入同一病人欄位，填寫與版面自動暫存
 // @match        https://ihisaw.ntuh.gov.tw/WebApplication/InPatient/Ward/OpenWard.aspx*
 // @match        https://hchihisaw.ntuh.gov.tw/WebApplication/InPatient/Ward/OpenWard.aspx*
 // @require      https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/lib/ntuh-asmx.js
@@ -21,7 +21,7 @@
 
     /* global NTUHAsmx, NTUHNews2, NTUHFetch, NTUHLab */
 
-    const VERSION = '1.6.2';                      // 與上方 @version 同步；顯示在查房單工具列，方便確認跑的是哪一版
+    const VERSION = '1.7.0';                      // 與上方 @version 同步；顯示在查房單工具列，方便確認跑的是哪一版
     const PER_PAGE = 11;                          // 一頁病人數（預設；沒有人加行時的分頁，與紙本模板一致）
     const PAGE_LINES = 44;                        // 一頁可放幾「行」（資訊行＋每行文字，6mm 一行；11 位×4 行＝44，所以預設仍是每頁 11 位）
     const DEFAULT_ROWS = [0, 1, 2];               // 每位病人預設的行 id；最後一行右側的＋／−增減
@@ -476,7 +476,7 @@ input,textarea{font:inherit;color:inherit;background:transparent;border:0;outlin
 textarea{display:block;resize:none;overflow:hidden;line-height:1.05;overflow-wrap:anywhere;align-self:center}
 input.u{border-bottom:.3mm solid #111;text-align:center;height:5.5mm}
 .wt{width:11mm}.wd{width:23mm}.w9{width:17mm}.w8{width:14mm}.w7{width:12mm}
-.pt{position:relative;height:calc(var(--lh,6mm) * (1 + var(--rows,3)));break-inside:avoid;border-bottom:.2mm solid #9ca3af;display:flex;flex-direction:column}
+.pt,.pt-preview{position:relative;height:calc(var(--lh,6mm) * (1 + var(--rows,3)));break-inside:avoid;border-bottom:.2mm solid #9ca3af;display:flex;flex-direction:column}
 .ics{position:absolute;left:-8.2mm;top:.4mm;width:7.4mm;display:flex;flex-direction:column;gap:.7mm;align-items:center}
 .ic{width:4.8mm;height:4.8mm;display:flex;align-items:center;justify-content:center;visibility:hidden;color:#111}
 .ic.on{visibility:visible}
@@ -512,8 +512,9 @@ input.u{border-bottom:.3mm solid #111;text-align:center;height:5.5mm}
 .c2>.cadd{width:19mm}
 .c3>.cadd{width:4.4mm;margin-left:1.5mm}
 .cunit{position:relative;flex:1 1 0;min-width:0;height:calc(var(--span,1) * var(--lh,6mm));display:flex;gap:2mm;align-items:flex-start}
-.cunit>.cell{align-items:flex-start;height:100%}
-.cunit .tx{height:calc(var(--span,1) * var(--lh,6mm) - .4mm)}
+.cunit>.cell{align-items:flex-start;height:calc(var(--cell-span,1) * var(--lh,6mm))}
+.cunit .tx{height:calc(var(--cell-span,1) * var(--lh,6mm) - .4mm)}
+.cunit>.cell.tall-cell{z-index:1}
 .cunit .bx{margin-top:calc((var(--lh,6mm) - 3.4mm) / 2)}
 .c2,.c3{position:relative;align-items:flex-start;align-self:flex-start}
 .cadd.cov{position:absolute;z-index:3;top:var(--lh,6mm);left:0}
@@ -524,7 +525,10 @@ input.u{border-bottom:.3mm solid #111;text-align:center;height:5.5mm}
 .tx.td{margin-left:1.5mm}
 .lab{flex:none;width:19mm;margin-right:1.5mm;text-align:center;font-size:8pt;font-weight:700;height:5mm;border:.25mm solid #111;border-radius:1mm}
 .bx{-webkit-appearance:none;appearance:none;flex:none;width:3.4mm;height:3.4mm;margin:0 0 0 2mm;border:.3mm solid #111;border-radius:0;position:relative;cursor:pointer;background:#fff}
-.bx:checked::after{content:"✓";position:absolute;left:-.1mm;top:-1.6mm;font-size:12pt;line-height:1}
+.bx[data-state="check"]::after{content:"✓";position:absolute;left:-.1mm;top:-1.6mm;font-size:12pt;line-height:1}
+.bx[data-state="cross"]::after{content:"";position:absolute;inset:-.15mm;background:linear-gradient(45deg,transparent calc(50% - .15mm),#111 calc(50% - .15mm),#111 calc(50% + .15mm),transparent calc(50% + .15mm)),linear-gradient(-45deg,transparent calc(50% - .15mm),#111 calc(50% - .15mm),#111 calc(50% + .15mm),transparent calc(50% + .15mm))}
+.bx[data-state="filled"],.bx[data-state="filled"]:hover{background:#111}
+.bx:focus-visible{outline:2px solid #0f766e;outline-offset:2px}
 .lmenu{position:absolute;z-index:9;display:grid;grid-template-columns:repeat(5,auto);gap:3px;width:max-content;padding:4px;background:#fff;border:1px solid #9ca3af;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.25)}
 .lmenu[hidden]{display:none}
 .lmenu button{padding:3px 8px;border:1px solid #d1d5db;border-radius:4px;background:#f9fafb;font:12px system-ui,sans-serif;cursor:pointer}
@@ -561,14 +565,27 @@ input.u{border-bottom:.3mm solid #111;text-align:center;height:5.5mm}
  .tx,.nt{border-bottom:.2mm dotted #cbd5e1}
  .bx:hover{background:#fef9c3}
 }
+.rs-conflict{width:min(900px,calc(100% - 24px));max-height:85vh;padding:18px;border:1px solid #9ca3af;border-radius:8px;color:#111;background:#fff;font:14px/1.4 system-ui,sans-serif}
+.rs-conflict::backdrop{background:#11182766}
+.rs-conflict h2{margin:0;font-size:17px}
+.rs-conflict p{margin:8px 0 12px}
+.rs-conflict-rows{max-height:55vh;overflow:auto}
+.rs-conflict-row{margin:0 0 10px;border:1px solid #d1d5db;border-radius:6px}
+.rs-conflict-row:last-child{margin-bottom:0}
+.rs-conflict-row h3{margin:0;padding:6px 8px;background:#f3f4f6;font-size:14px}
+.rs-conflict-row .pt-preview{min-width:640px;margin:0 8px 4px 9mm}
+.rs-conflict-row .uh,.rs-conflict-row .cadd,.rs-conflict-row .rctl{display:none}
+.rs-conflict form{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.rs-conflict button{padding:6px 12px;cursor:pointer}
 @media print{
+ .rs-conflict{display:none}
  body{background:#fff}.bar,.lmenu,.ruler,.side,#dlg,.uh,.cadd,.rctl,.cgmenu,.staff-add,.staff-remove,.staff-remove-menu{display:none}
  .none>.cadd,.cadd.cov{display:none}   /* 螢幕上這兩種＋的 display:block 比上面的 .cadd 具體，列印要再蓋一次 */
  .page{margin:0;box-shadow:none}
  input:hover,input:focus,textarea:hover,textarea:focus{background:transparent}
 }
 </style></head><body>
-<div class="bar"><button id="pr">列印</button><button class="g" id="clr">清除本頁填寫</button><button class="g" id="clrl" title="清除所有病人中間欄的標籤（回到預設）與填寫內容">清除標籤區</button><button class="g" id="clrc" title="清除所有病人右邊的勾選與待辦文字">清除勾選區</button><button class="g" id="rr">重設欄寬</button>
+<div class="bar"><button id="pr">列印</button><button class="g" id="clr">清除本頁填寫</button><button class="g" id="clrl" title="清除所有病人中間欄的標籤（回到預設）與填寫內容">清除標籤區</button><button class="g" id="clrc" title="清除所有病人右邊的勾選與待辦文字">清除勾選區</button><button class="g" id="rr">重設欄寬</button><button class="g" id="rs-export">匯出</button><button class="g" id="rs-import">匯入</button><input id="rs-backup" type="file" accept=".json,application/json" hidden>
 <span>${patients.length} 位病人・${pages.length} 頁</span><span style="color:#9ca3af">v${VERSION}</span><span class="m">自動暫存於此瀏覽器・點標籤可選預設項目；右側資料塊可拖進同一位病人的填寫欄（放進標籤右邊那格會自動換標籤）</span></div>
 <div class="wrap">
 <main class="main">
@@ -577,6 +594,12 @@ ${pages.map((pp, i) => `<div class="page"><div class="gen">生成 ${esc(stamp)}<
 </main>
 ${sideHtml(patients)}
 </div>
+<dialog class="rs-conflict" id="rs-conflict" aria-labelledby="rs-conflict-title">
+<h2 id="rs-conflict-title"></h2>
+<p>使用備份會取代整位病人的填寫和版面，包含空白欄位。</p>
+<div class="rs-conflict-rows" id="rs-conflict-diffs"></div>
+<form method="dialog"><button value="keep" autofocus>保留本機</button><button value="replace">使用備份</button></form>
+</dialog>
 <script type="application/json" id="rs-data">${JSON.stringify({ patients, today, stamp }).replace(/</g, '\\u003c')}</script>
 <script>(${pageScript.toString()})(${JSON.stringify({ key: STORE_KEY, keep: KEEP_DAYS, labels: LABELS, options: LABEL_OPTIONS,templates: LABEL_TEMPLATES, ratio: RATIO, defaultRows: DEFAULT_ROWS, maxRows: MAX_ROWS, minRows: MIN_ROWS })}, ${applyStaffHeaders.toString()}, ${installStaffHeaders.toString()}, ${staffHash.toString()}, ${nk.toString()});<\/script></body></html>`;
     }
@@ -609,14 +632,22 @@ ${sideHtml(patients)}
             ['__rows', '__lu', '__cu'].forEach((m) => { if (store[m]) delete store[m][id]; });
         }
         const save = () => { if (window.__rsGen !== gen) return; try { localStorage.setItem(cfg.key, JSON.stringify(store)); } catch (e) { /* 無痕或被擋：只是不暫存 */ } };
-        const fill = (el) => {
+        const markValues = [false, true, 'cross', 'filled'];
+        const markState = (value) => value === true ? 'check' : value === 'cross' || value === 'filled' ? value : 'empty';
+        const fillFrom = (el, values) => {
             const k = el.getAttribute('data-k');
-            const v = store[k];
-            if (el.type === 'checkbox') el.checked = !!v;
+            const v = values[k];
+            if (el.classList.contains('bx')) {
+                el.setAttribute('data-state', markState(v));
+                const label = ['空白', '打勾', '叉叉', '塗滿'][Math.max(0, markValues.indexOf(v))];
+                el.setAttribute('aria-label', `待辦狀態：${label}，點擊切換`);
+                el.title = `目前：${label}（空白 → ✓ → ✕ → 塗滿）`;
+            }
             else if (/:l\d$/.test(k)) el.value = v !== undefined ? v : cfg.labels[+k.slice(-1)] || '';
             else el.value = v !== undefined ? v : el.getAttribute('data-def') || '';
             if (k.startsWith('h:') && v !== undefined) el.setAttribute('data-staff-manual', '1');
         };
+        const fill = (el) => fillFrom(el, store);
         const all = [...document.querySelectorAll('[data-k]')];
         all.forEach(fill);
         // 自動排版（放得下為原則）：單行輸入框超出就縮字；多行文字框各自找放得下的最大字級，
@@ -639,7 +670,7 @@ ${sideHtml(patients)}
             return h;
         };
         const colOf = (t) => {
-            const k = t.getAttribute('data-k') || '';
+            const k = t.getAttribute('data-k') || t.getAttribute('data-preview-k') || '';
             return /:f\d(_\d+)?$/.test(k) ? 'f' + (t.getAttribute('data-ord') || '0') : 't' + (t.getAttribute('data-ord') || '0');
         };
         // 筆記區（一個大文字框）：先「對齊模式」（行高＝右邊每一行的高度，每行字對到每一行）；放不下就「緊縮模式」（行高 1.05、字級由大往小）
@@ -719,14 +750,40 @@ ${sideHtml(patients)}
         //   「⋮」點一下 → 移除（有內容先確認）；空位的虛線「＋」新增。HTML 只在這裡產生（伺服器端只給空的 .c2／.c3）。
         const tall = (span) => (span > 1 ? ' tall' : '');
         const sfx = (i) => (i ? `_${i}` : '');
-        const UH = '<span class="uh" title="點一下可移除">⋮</span>';
+        const UH = '<span class="uh" title="開啟單元選單">⋮</span>';
         const taJs = (key, cls, ord) => `<textarea class="${cls}" data-k="${key}" data-ord="${ord}" rows="1" autocomplete="off" spellcheck="false"></textarea>`;
-        const cellJs = (id, r, i, span) => `<div class="cell"><input type="checkbox" class="bx" data-k="p:${id}:c${r}${sfx(i)}">${taJs(`p:${id}:t${r}${sfx(i)}`, 'tx td' + tall(span), i)}</div>`;
+        const cellJs = (id, r, i, span) => `<div class="cell${span > 1 ? ' tall-cell' : ''}" style="--cell-span:${span}"><button type="button" class="bx" data-k="p:${id}:c${r}${sfx(i)}"></button>${taJs(`p:${id}:t${r}${sfx(i)}`, 'tx td' + tall(span), i)}</div>`;
         const cKeys = (id, k) => [0, 1].flatMap((i) => [`p:${id}:c${k}${sfx(i)}`, `p:${id}:t${k}${sfx(i)}`]);
+        // 合併只存左上格、涵蓋的單元 ID 與寬度，待辦原有的資料鍵維持不變。
+        const mergeKey = (id, k, i) => `p:${id}:m${k}${sfx(i)}`;
+        const cMergeKeys = (id, k, list) => list.flatMap((r) => [0, 1].map((i) => mergeKey(id, r, i)))
+            .filter((key) => Array.isArray(store[key]?.rows) && store[key].rows.includes(k));
+        const cHasValue = (id, row, col, values = store) => !!(values[`p:${id}:c${row}${sfx(col)}`] || String(values[`p:${id}:t${row}${sfx(col)}`] ?? '').trim());
+        const cGrid = (id, list, values = store) => {
+            const grid = list.map(() => [null, null]);
+            list.forEach((k, j) => [0, 1].forEach((i) => {
+                if (grid[j][i]) return;
+                const key = mergeKey(id, k, i), saved = values[key];
+                const valid = Array.isArray(saved?.rows) && saved.rows.length > 0 && j + saved.rows.length <= list.length
+                    && (saved.width === 1 || (i === 0 && saved.width === 2))
+                    && saved.rows.every((row, offset) => row === list[j + offset]
+                        && grid[j + offset].slice(i, i + saved.width).every((cell, colOffset) =>
+                            !cell && ((offset === 0 && colOffset === 0) || !cHasValue(id, row, i + colOffset, values))));
+                const rows = valid ? saved.rows : [k], width = valid ? saved.width : 1;
+                const cell = { key, rows, width, j, i };
+                rows.forEach((_, n) => grid[j + n].fill(cell, i, i + width));
+            }));
+            return grid;
+        };
         const UNITS = {
             l: { store: '__lu', sel: '.c2', html: (id, k, span, j) => `<div class="lunit" data-u="${j}" style="--span:${span}">${UH}<input class="lab" data-k="p:${id}:l${k}" autocomplete="off" spellcheck="false">${taJs(`p:${id}:f${k}`, 'tx' + tall(span), 0)}</div>`,
                 keys: (id, k) => ['l', 'f', 'a'].map((c) => `p:${id}:${c}${k}`), used: (id, k) => !!(store[`p:${id}:f${k}`] || '').trim() },
-            c: { store: '__cu', sel: '.c3', html: (id, k, span, j) => `<div class="cunit" data-u="${j}" style="--span:${span}">${UH}${cellJs(id, k, 0, span)}${cellJs(id, k, 1, span)}</div>`,
+            c: { store: '__cu', sel: '.c3', html: (id, k, span, j, grid, trailing) => `<div class="cunit" data-u="${j}" style="--span:${span}">${UH}${grid[j].map((cell, i) => {
+                if (cell.i !== i) return '';
+                if (cell.j !== j) return cell.width === 2 ? '' : '<div class="cell"></div>';
+                const end = j + cell.rows.length;
+                return cellJs(id, k, i, cell.rows.length + (end === grid.length ? trailing : 0));
+            }).join('')}</div>`,
                 keys: cKeys, used: (id, k) => cKeys(id, k).some((key) => (typeof store[key] === 'string' ? store[key].trim() : store[key])) },
         };
         const uMap = (kind) => store[UNITS[kind].store] || (store[UNITS[kind].store] = {});
@@ -737,22 +794,24 @@ ${sideHtml(patients)}
             if (list.length === def.length && list.every((k, i) => k === def[i])) delete m[id]; else m[id] = list;
         };
         const refreshAll = () => all.splice(0, all.length, ...document.querySelectorAll('[data-k]'));
-        const renderColumn = (kind, pt) => {
-            const id = pt.getAttribute('data-id'), u = UNITS[kind], list = uList(kind, id);
+        const renderColumn = (kind, pt, preview) => {
+            const id = pt.getAttribute('data-id'), u = UNITS[kind];
+            const list = preview ? preview[kind] : uList(kind, id);
+            const grid = kind === 'c' ? cGrid(id, list, preview?.values) : null;
             const rowsEls = [...pt.querySelectorAll('.ln:not(.info)')];
             rowsEls.forEach((ln, j) => {
                 const box = ln.querySelector(u.sel);
                 let html = '';
                 if (j < list.length) {
                     const span = j === list.length - 1 ? rowsEls.length - j : 1;   // 最後一個單元延伸到最後一行
-                    html += u.html(id, list[j], span, j);
+                    html += u.html(id, list[j], span, j, grid, rowsEls.length - list.length);
                     if (span > 1) html += '<button type="button" class="cadd cov" title="新增一組">＋</button>';   // 在最後一個單元下面（第一個被蓋住的行）新增
                 }
                 box.innerHTML = html + '<button type="button" class="cadd" title="新增一組">＋</button>';
                 box.classList.toggle('none', j === 0 && !list.length);
-                box.querySelectorAll('[data-k]').forEach(fill);
+                box.querySelectorAll('[data-k]').forEach((el) => fillFrom(el, preview?.values || store));
             });
-            refreshAll();
+            if (!preview) refreshAll();
         };
         const uAdd = (kind, pt) => {
             const id = pt.getAttribute('data-id'), list = uList(kind, id);
@@ -767,6 +826,7 @@ ${sideHtml(patients)}
             if (k === undefined) return;
             if (u.used(id, k) && !confirm('這一組有填寫（或勾選）的內容，刪除後無法復原，確定要刪除嗎？')) return;
             u.keys(id, k).forEach((key) => { delete store[key]; });
+            if (kind === 'c') cMergeKeys(id, k, list).forEach((key) => { delete store[key]; });
             list.splice(ord, 1);
             uSave(kind, id, list); renderColumn(kind, pt);
             fitBlock(pt); save();
@@ -776,13 +836,14 @@ ${sideHtml(patients)}
         uMenu.hidden = true;
         document.body.appendChild(uMenu);
         const ctxOf = (box) => ({ pt: box.closest('.pt'), kind: box.classList.contains('c2') ? 'l' : 'c' });
-        // 把手「⋮」：點一下 → 只有「移除」一個選項（有內容會再確認）
-        const openMenu = (handle, label, act) => {
+        const openMenu = (handle, actions) => {
             uMenu.textContent = '';
-            const b = document.createElement('button');
-            b.type = 'button'; b.textContent = label;
-            b.onclick = () => { uMenu.hidden = true; act(); };
-            uMenu.appendChild(b);
+            actions.forEach(([label, act]) => {
+                const b = document.createElement('button');
+                b.type = 'button'; b.textContent = label;
+                b.onclick = () => { uMenu.hidden = true; act(); };
+                uMenu.appendChild(b);
+            });
             uMenu.hidden = false;
             const rc = handle.getBoundingClientRect();
             uMenu.style.left = (Math.min(rc.left, document.documentElement.clientWidth - uMenu.offsetWidth - 8) + window.scrollX) + 'px';
@@ -790,7 +851,40 @@ ${sideHtml(patients)}
         };
         const openUnitMenu = (handle) => {
             const unit = handle.parentElement, { pt, kind } = ctxOf(unit.parentElement), ord = +unit.getAttribute('data-u');
-            openMenu(handle, '移除', () => uDelete(kind, pt, ord));
+            const actions = [];
+            if (kind === 'c') {
+                const id = pt.getAttribute('data-id'), grid = cGrid(id, uList(kind, id));
+                const update = () => { renderColumn(kind, pt); fitBlock(pt); save(); };
+                const join = (cell, next, down) => {
+                    const nextUsed = cHasValue(id, next.rows[0], next.i);
+                    if (nextUsed && cHasValue(id, cell.rows[0], cell.i)) {
+                        toast('兩格都有文字或勾選，請先清空其中一格');
+                        return;
+                    }
+                    if (nextUsed) {
+                        ['c', 't'].forEach((field) => {
+                            const from = `p:${id}:${field}${next.rows[0]}${sfx(next.i)}`;
+                            const to = `p:${id}:${field}${cell.rows[0]}${sfx(cell.i)}`;
+                            if (from in store) store[to] = store[from];
+                            else delete store[to];
+                            delete store[from];
+                        });
+                    }
+                    delete store[next.key];
+                    store[cell.key] = { rows: down ? [...cell.rows, ...next.rows] : cell.rows, width: down ? cell.width : 2 };
+                    update();
+                };
+                grid[ord].forEach((cell, i) => {
+                    if (cell.j !== ord || cell.i !== i) return;
+                    const label = cell.width === 2 ? '整列' : (i ? '右格' : '左格');
+                    const end = ord + cell.rows.length, below = grid[end]?.[i], right = grid[ord][i + 1];
+                    if (below && below.j === end && below.i === i && below.width === cell.width) actions.push([`${label}：向下合併`, () => join(cell, below, true)]);
+                    if (right && right !== cell && right.j === ord && right.rows.length === cell.rows.length) actions.push([`${label}：向右合併`, () => join(cell, right, false)]);
+                    if (cell.rows.length > 1 || cell.width > 1) actions.push([`${label}：拆分`, () => { delete store[cell.key]; update(); }]);
+                });
+            }
+            actions.push(['移除', () => uDelete(kind, pt, ord)]);
+            openMenu(handle, actions);
         };
         // ─── 行（cc／#.）增減：每位病人最後一行右側的「＋」「−」＝在最後新增一行／移除最後一行（至少保留 MIN_ROWS 行）。
         //   行以「行 id」（0–9，資料鍵用）記在 store.__rows[病人id]，順序＝畫面由上到下，預設 [0,1,2]；
@@ -803,7 +897,7 @@ ${sideHtml(patients)}
         };
         const askRepaginate = (revert) => {
             save();
-            const fail = () => { revert(); save(); toast(DEAD); };
+            const fail = () => { if (ackSeq === 'repag') ackSeq = null; revert(); save(); toast(DEAD); };
             if (!openerOk()) { fail(); return; }
             window.opener.postMessage({ rs: 'repaginate', token: tokenOf() }, location.origin);
             ackSeq = 'repag';
@@ -829,7 +923,8 @@ ${sideHtml(patients)}
                 const after = had ? before.slice(0, next.length) : [...next];
                 return { kind, had: had && [...had], after, drop: before.filter((k) => !after.includes(k)) };
             });
-            const dropKeys = plan.flatMap((q) => q.drop.flatMap((k) => UNITS[q.kind].keys(id, k)));
+            const dropKeys = plan.flatMap((q) => q.drop.flatMap((k) => UNITS[q.kind].keys(id, k)
+                .concat(q.kind === 'c' ? cMergeKeys(id, k, q.had || prev) : [])));
             const used = plan.some((q) => q.drop.some((k) => UNITS[q.kind].used(id, k)));
             if (used && !confirm('這一行會一併拿掉最後的單元，其中有填寫（或勾選）的內容，刪除後無法復原，確定要刪除嗎？')) return;
             const removed = {};
@@ -961,11 +1056,23 @@ ${sideHtml(patients)}
         autoAll();
         updateIcons();
 
+        document.addEventListener('click', (ev) => {
+            const button = ev.target.closest && ev.target.closest('.bx[data-k]');
+            if (!button) return;
+            const key = button.getAttribute('data-k');
+            const index = Math.max(0, markValues.indexOf(store[key]));
+            store[key] = markValues[(index + 1) % markValues.length];
+            fill(button);
+            save();
+        });
+        document.addEventListener('keydown', (ev) => {
+            if (ev.target.matches('.bx') && (ev.key === 'Enter' || ev.key === ' ')) ev.stopImmediatePropagation();
+        });
         document.addEventListener('input', (ev) => {
             const el = ev.target;
             const k = el.getAttribute && el.getAttribute('data-k');
             if (!k) return;
-            store[k] = el.type === 'checkbox' ? el.checked : el.value;
+            store[k] = el.value;
             if (k.startsWith('h:')) el.setAttribute('data-staff-manual', '1');
             if (el.tagName === 'TEXTAREA' && !el.classList.contains('nt') && !el.classList.contains('tall') && /\n/.test(el.value)) { el.value = el.value.replace(/\s*\n+\s*/g, ' '); store[k] = el.value; }   // 貼上含換行的文字 → 換成空格
             if (el.tagName === 'TEXTAREA') fitBlock(el.closest('.pt'));
@@ -1210,6 +1317,249 @@ ${sideHtml(patients)}
             ackTimer = later(() => { if (ackSeq === 'refresh' && warnEl) warnEl.hidden = false; }, 2500);
         };
         document.getElementById('pr').onclick = () => window.print();
+        // 備份僅包含目前查房單病人的填寫與版面。a 鍵是自動帶入的比對狀態，不屬於填寫內容。
+        const backupFormat = 'ntuh-rounds-sheet';
+        const backupLimit = 10 * 1024 * 1024;
+        const fieldType = (key) => {
+            if (/^(?:n|dc|ti|[lf]\d|t\d(?:_1)?)$/.test(key)) return 'text';
+            if (/^c\d(?:_1)?$/.test(key)) return 'checkbox';
+            if (/^m\d(?:_1)?$/.test(key)) return 'merge';
+            if (/^ic:(?:abx|uri|tube|o2)$/.test(key)) return 'icon';
+            return '';
+        };
+        const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+        const rowList = (value, min, max) => Array.isArray(value) && value.length >= min && value.length <= max
+            && new Set(value).size === value.length && value.every((r) => Number.isInteger(r) && r >= 0 && r <= 9);
+        const snapshot = (id) => {
+            const prefix = `p:${id}:`;
+            const rows = [...rowIdsOf(id)], labels = uList('l', id), todos = uList('c', id);
+            const fields = {};
+            Object.keys(store).sort().forEach((key) => {
+                if (!key.startsWith(prefix)) return;
+                const name = key.slice(prefix.length), type = fieldType(name), value = store[key];
+                if ((type === 'text' && typeof value === 'string' && (value !== '' || /^(?:n|dc|l)/.test(name)))
+                    || (type === 'checkbox' && markState(value) !== 'empty') || (type === 'icon' && (value === '0' || value === '1'))) fields[name] = value;
+            });
+            cGrid(id, todos).forEach((line, j) => line.forEach((cell, i) => {
+                if (cell.j === j && cell.i === i && (cell.rows.length > 1 || cell.width > 1)) {
+                    fields[`m${todos[j]}${sfx(i)}`] = { rows: cell.rows, width: cell.width };
+                }
+            }));
+            return { id, rows, labels, todos, fields };
+        };
+        const samePatient = (current, incoming, pt) => {
+            if (['rows', 'labels', 'todos'].some((key) => current[key].join() !== incoming[key].join())) return false;
+            const valueOf = (patient, key) => {
+                const value = patient.fields[key], type = fieldType(key);
+                if (type === 'merge') return value ? `${value.width}:${value.rows.join()}` : '';
+                if (type === 'checkbox') return markState(value);
+                if (value !== undefined) return value;
+                if (key === 'n' || key === 'dc') {
+                    return pt.querySelector(key === 'n' ? '.nt' : '.discharge input')?.getAttribute('data-def') || '';
+                }
+                return /^l\d/.test(key) ? cfg.labels[Number(key[1])] || '' : '';
+            };
+            const keys = new Set([...Object.keys(current.fields), ...Object.keys(incoming.fields)]);
+            return [...keys].every((key) => valueOf(current, key) === valueOf(incoming, key));
+        };
+        const previewPatient = (pt, patient) => {
+            const copy = pt.cloneNode(true);
+            copy.className = 'pt-preview';
+            copy.inert = true;
+            copy.style.setProperty('--rows', patient.rows.length);
+            const prows = copy.querySelector('.prows');
+            const template = prows.querySelector('.ln');
+            prows.replaceChildren(...patient.rows.map((row) => {
+                const ln = template.cloneNode(true);
+                ln.setAttribute('data-r', row);
+                return ln;
+            }));
+            const prefix = `p:${patient.id}:`;
+            const values = Object.fromEntries(Object.entries(patient.fields).map(([key, value]) => [prefix + key, value]));
+            const preview = { l: patient.labels, c: patient.todos, values };
+            copy.querySelectorAll('[data-k]').forEach((el) => fillFrom(el, values));
+            renderColumn('l', copy, preview);
+            renderColumn('c', copy, preview);
+            copy.querySelectorAll('.ic').forEach((icon) => {
+                const name = icon.getAttribute('data-ic');
+                const manual = patient.fields['ic:' + name];
+                icon.classList.toggle('on', manual === undefined ? autoIcon(pt, name) : manual === '1');
+            });
+            // 預覽不參與查房單的自動帶入、儲存與病人定位。
+            copy.querySelectorAll('[data-k]').forEach((el) => {
+                el.setAttribute('data-preview-k', el.getAttribute('data-k'));
+                el.removeAttribute('data-k');
+            });
+            return copy;
+        };
+        const reviewConflict = (pt, current, incoming, index, total) => {
+            const dialog = document.getElementById('rs-conflict');
+            const title = `匯入衝突 ${index} / ${total}`;
+            if (typeof dialog.showModal !== 'function') {
+                const name = pt.querySelector('.il')?.textContent.trim() || current.id;
+                return Promise.resolve(confirm(`${title}・${name}。要用備份取代整位病人嗎？`));
+            }
+            document.getElementById('rs-conflict-title').textContent = title;
+            const rows = document.getElementById('rs-conflict-diffs');
+            rows.textContent = '';
+            const previews = [['本機', current], ['備份', incoming]].map(([caption, patient]) => {
+                const section = document.createElement('section');
+                section.className = 'rs-conflict-row';
+                const heading = document.createElement('h3');
+                heading.textContent = caption;
+                section.appendChild(heading);
+                const copy = previewPatient(pt, patient);
+                section.appendChild(copy);
+                rows.appendChild(section);
+                return copy;
+            });
+            dialog.returnValue = 'keep';
+            return new Promise((resolve) => {
+                dialog.addEventListener('close', () => {
+                    rows.textContent = '';
+                    resolve(dialog.returnValue === 'replace');
+                }, { once: true });
+                dialog.showModal();
+                previews.forEach(fitBlock);
+            });
+        };
+        const parseBackup = (text) => {
+            const data = JSON.parse(text);
+            if (!record(data) || data.format !== backupFormat || data.version !== 1 || data.origin !== location.origin
+                || !Array.isArray(data.patients)) throw new Error('備份格式不符，或來自不同院區網站');
+            const unique = new Set();
+            for (const patient of data.patients) {
+                if (!record(patient) || typeof patient.id !== 'string' || !patient.id || unique.has(patient.id)
+                    || !rowList(patient.rows, cfg.minRows, cfg.maxRows)
+                    || !rowList(patient.labels, 0, patient.rows.length)
+                    || !rowList(patient.todos, 0, patient.rows.length) || !record(patient.fields)) throw new Error('病人資料格式不符');
+                unique.add(patient.id);
+                const covered = new Set();
+                for (const [key, value] of Object.entries(patient.fields)) {
+                    const type = fieldType(key);
+                    let valid = (type === 'text' && typeof value === 'string')
+                        || (type === 'checkbox' && markValues.includes(value))
+                        || (type === 'icon' && (value === '0' || value === '1'));
+                    if (type === 'merge' && record(value) && rowList(value.rows, 1, patient.todos.length)) {
+                        const index = patient.todos.indexOf(Number(key[1]));
+                        valid = index >= 0 && (value.width === 1 || (value.width === 2 && key.length === 2))
+                            && value.rows.every((row, offset) => patient.todos[index + offset] === row);
+                        if (valid) {
+                            const col = key.length === 2 ? 0 : 1;
+                            for (const row of value.rows) {
+                                for (let i = col; i < col + value.width; i++) {
+                                    const cell = `${row}${sfx(i)}`;
+                                    if (covered.has(cell) || (key !== 'm' + cell
+                                        && (patient.fields['c' + cell] || String(patient.fields['t' + cell] ?? '').trim()))) {
+                                        throw new Error('合併範圍重疊或包含其他已填寫格子');
+                                    }
+                                    covered.add(cell);
+                                }
+                            }
+                        }
+                    }
+                    if (!valid) throw new Error('填寫或合併欄位格式不符');
+                }
+            }
+            return data.patients;
+        };
+        const replacePatient = (target, patient) => {
+            const { id, rows, labels, todos, fields } = patient;
+            const prefix = `p:${id}:`;
+            Object.keys(target).forEach((key) => { if (key.startsWith(prefix)) delete target[key]; });
+            for (const [key, value] of Object.entries(fields)) target[prefix + key] = value;
+            for (const [map, value, defaults] of [['__rows', rows, cfg.defaultRows], ['__lu', labels, rows], ['__cu', todos, rows]]) {
+                target[map] = { ...target[map] };
+                if (value.join() === defaults.join()) delete target[map][id];
+                else target[map][id] = value;
+            }
+        };
+        const patientBlocks = new Map([...document.querySelectorAll('.pt')].map((pt) => [pt.getAttribute('data-id'), pt]));
+        document.getElementById('rs-export').onclick = () => {
+            const patients = [...patientBlocks.keys()].filter(Boolean).map(snapshot);
+            const json = JSON.stringify({ format: backupFormat, version: 1, origin: location.origin, patients }, null, 2);
+            const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'ntuh-rounds-sheet-backup.json';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        };
+        const backupInput = document.getElementById('rs-backup');
+        const importButton = document.getElementById('rs-import');
+        importButton.onclick = () => backupInput.click();
+        backupInput.onchange = async () => {
+            const file = backupInput.files[0];
+            backupInput.value = '';
+            if (!file) return;
+            importButton.disabled = true;
+            try {
+                if (file.size > backupLimit) throw new Error('檔案超過 10 MB');
+                const patients = parseBackup(await file.text());
+                if (!live()) return;
+                if (ackSeq === 'repag') throw new Error('請待查房單排版完成後再匯入');
+                const accepted = [], conflicts = [];
+                let unmatched = 0, skipped = 0, unchanged = 0, repaginate = false;
+                const accept = (patient, current) => {
+                    if (current.rows.join() !== patient.rows.join()) repaginate = true;
+                    accepted.push(patient);
+                };
+                for (const patient of patients) {
+                    const pt = patientBlocks.get(patient.id);
+                    if (!pt) { unmatched++; continue; }
+                    const current = snapshot(patient.id);
+                    if (samePatient(current, patient, pt)) { unchanged++; continue; }
+                    const hasLocal = Object.keys(current.fields).length > 0
+                        || [current.rows, current.labels, current.todos].some((rows) => rows.join() !== cfg.defaultRows.join());
+                    if (hasLocal) conflicts.push({ pt, current, patient });
+                    else accept(patient, current);
+                }
+                for (const [index, { pt, current, patient }] of conflicts.entries()) {
+                    const replace = await reviewConflict(pt, current, patient, index + 1, conflicts.length);
+                    if (!live()) return;
+                    if (replace) accept(patient, current);
+                    else skipped++;
+                }
+                const summary = `匯入 ${accepted.length} 位・相同 ${unchanged} 位・保留本機 ${skipped} 位・本單未找到 ${unmatched} 位`;
+                if (!accepted.length) { toast(summary, true); return; }
+                if (ackSeq === 'repag') throw new Error('請待查房單排版完成後再匯入');
+                if (repaginate && !openerOk()) throw new Error('備份包含不同的行數，請從病房列表重新開啟查房單再匯入');
+                const previous = { ...store };
+                const next = { ...store };
+                accepted.forEach((patient) => replacePatient(next, patient));
+                try { localStorage.setItem(cfg.key, JSON.stringify(next)); }
+                catch (e) { throw new Error('瀏覽器無法儲存備份，原資料已保留'); }
+                Object.keys(store).forEach((key) => { if (!(key in next)) delete store[key]; });
+                Object.assign(store, next);
+                if (repaginate) {
+                    askRepaginate(() => {
+                        accepted.forEach(({ id }) => {
+                            const prefix = `p:${id}:`;
+                            Object.keys(store).forEach((key) => { if (key.startsWith(prefix)) delete store[key]; });
+                            Object.keys(previous).forEach((key) => { if (key.startsWith(prefix)) store[key] = previous[key]; });
+                            ['__rows', '__lu', '__cu'].forEach((map) => {
+                                if (previous[map] && id in previous[map]) store[map][id] = previous[map][id];
+                                else delete store[map][id];
+                            });
+                        });
+                    });
+                } else {
+                    accepted.forEach(({ id }) => {
+                        const pt = patientBlocks.get(id);
+                        pt.querySelectorAll('[data-k]').forEach(fill);
+                        renderColumn('l', pt);
+                        renderColumn('c', pt);
+                    });
+                    updateIcons();
+                    fitAll();
+                }
+                toast(summary, true);
+            } catch (e) {
+                toast(e instanceof SyntaxError ? '無法讀取備份 JSON' : e.message);
+            } finally { importButton.disabled = false; }
+        };
         // 分區清除：標籤區＝標籤（回預設）＋同行填寫欄；勾選區＝勾選格＋待辦文字
         const clearZone = (re, what) => {
             if (!confirm(`清除所有病人的${what}？`)) return;
@@ -1227,7 +1577,7 @@ ${sideHtml(patients)}
         document.getElementById('clrc').onclick = () => clearZone(/^p:.*:[ct]\d(_\d+)?$/, '勾選區（勾選與待辦文字）');
         document.getElementById('clr').onclick = () => {
             if (!confirm('清除所有病人的填寫、待辦、勾選、標籤與頁首欄位？')) return;
-            for (const k of Object.keys(store)) if (k.indexOf('p:') === 0 || k.indexOf('h:') === 0) delete store[k];
+            for (const k of Object.keys(store)) if ((k.startsWith('p:') && !/:m\d(_\d+)?$/.test(k)) || k.startsWith('h:')) delete store[k];
             document.querySelectorAll('[data-k]').forEach((el) => { el.removeAttribute('data-staff-manual'); fill(el); });
             fitAll();
             updateIcons();
