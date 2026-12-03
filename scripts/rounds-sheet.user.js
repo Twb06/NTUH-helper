@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NTUH 查房單
 // @namespace    https://github.com/Twb06/NTUH-helper
-// @version      1.7.0
+// @version      1.7.1
 // @description  病房列表一鍵產生可編輯、可列印的 A4 查房單：自動帶入病人資料，CR／VS 人員可增刪；待辦儲存格可上下、左右合併，方框可切換空白、打勾、叉叉與塗滿。支援 JSON 匯出／匯入，衝突時並列比較同一病人的本機與備份內容；右側資料可拖入同一病人欄位，填寫與版面自動暫存
 // @match        https://ihisaw.ntuh.gov.tw/WebApplication/InPatient/Ward/OpenWard.aspx*
 // @match        https://hchihisaw.ntuh.gov.tw/WebApplication/InPatient/Ward/OpenWard.aspx*
@@ -21,7 +21,7 @@
 
     /* global NTUHAsmx, NTUHNews2, NTUHFetch, NTUHLab */
 
-    const VERSION = '1.7.0';                      // 與上方 @version 同步；顯示在查房單工具列，方便確認跑的是哪一版
+    const VERSION = '1.7.1';                      // 與上方 @version 同步；顯示在查房單工具列，方便確認跑的是哪一版
     const PER_PAGE = 11;                          // 一頁病人數（預設；沒有人加行時的分頁，與紙本模板一致）
     const PAGE_LINES = 44;                        // 一頁可放幾「行」（資訊行＋每行文字，6mm 一行；11 位×4 行＝44，所以預設仍是每頁 11 位）
     const DEFAULT_ROWS = [0, 1, 2];               // 每位病人預設的行 id；最後一行右側的＋／−增減
@@ -952,7 +952,9 @@ ${sideHtml(patients)}
         });
         document.querySelectorAll('.pt').forEach((pt) => { renderColumn('l', pt); renderColumn('c', pt); });
         fitAll();
-        ['l', 'c'].forEach((kind) => { const m = uMap(kind); Object.keys(m).forEach((id) => { if (!document.querySelector(`.pt[data-id="${CSS.escape(id)}"]`)) delete m[id]; }); });
+        // 不在這張單上的病人，單元清單（__lu／__cu）要保留：可能只是這次換病房／篩選／床位異動沒列出來。
+        // 若在這裡刪掉，下次回到單上時單元會退回「依行 id」的預設，原本單元 id 不在行 id 裡的內容就被藏起來（要按＋加行才會出現）。
+        // 久未出現的病人由上方 seen／KEEP_DAYS 一併清除（含 __rows／__lu／__cu 與資料鍵）。
 
         // ─── 標籤＝資料類別 → 自動帶入最新結果 ───
         // 標籤是 Abx／TPR／O2／Tubes／GCS 時，同一行的填寫欄自動放入右側面板抓到的該類最新資料（多筆時放「全部」那一顆）。
