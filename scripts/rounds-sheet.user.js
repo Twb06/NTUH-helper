@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NTUH 查房單
 // @namespace    https://github.com/Twb06/NTUH-helper
-// @version      1.7.1
+// @version      1.8.0
 // @description  病房列表一鍵產生可編輯、可列印的 A4 查房單：自動帶入病人資料，CR／VS 人員可增刪；待辦儲存格可上下、左右合併，方框可切換空白、打勾、叉叉與塗滿。支援 JSON 匯出／匯入，衝突時並列比較同一病人的本機與備份內容；右側資料可拖入同一病人欄位，填寫與版面自動暫存
 // @match        https://ihisaw.ntuh.gov.tw/WebApplication/InPatient/Ward/OpenWard.aspx*
 // @match        https://hchihisaw.ntuh.gov.tw/WebApplication/InPatient/Ward/OpenWard.aspx*
@@ -21,7 +21,7 @@
 
     /* global NTUHAsmx, NTUHNews2, NTUHFetch, NTUHLab */
 
-    const VERSION = '1.7.1';                      // 與上方 @version 同步；顯示在查房單工具列，方便確認跑的是哪一版
+    const VERSION = '1.8.0';                      // 與上方 @version 同步；顯示在查房單工具列，方便確認跑的是哪一版
     const PER_PAGE = 11;                          // 一頁病人數（預設；沒有人加行時的分頁，與紙本模板一致）
     const PAGE_LINES = 44;                        // 一頁可放幾「行」（資訊行＋每行文字，6mm 一行；11 位×4 行＝44，所以預設仍是每頁 11 位）
     const DEFAULT_ROWS = [0, 1, 2];               // 每位病人預設的行 id；最後一行右側的＋／−增減
@@ -634,6 +634,17 @@ ${sideHtml(patients)}
         const save = () => { if (window.__rsGen !== gen) return; try { localStorage.setItem(cfg.key, JSON.stringify(store)); } catch (e) { /* 無痕或被擋：只是不暫存 */ } };
         const markValues = [false, true, 'cross', 'filled'];
         const markState = (value) => value === true ? 'check' : value === 'cross' || value === 'filled' ? value : 'empty';
+        // 標籤預設（Abx／Lab／Tubes）只給「標籤區從沒改過」的病人：該病人存了任何一個標籤鍵（l0–l9）就算改過，
+        //   之後沒存值的標籤一律空白，不再自動冒出預設標籤（自動帶入只刷新現有標籤的填寫內容）。
+        //   第一次改動標籤區前先用 pinLabels 把畫面上的預設標籤寫進 store，改的那一格以外的標籤才不會消失。
+        const labelsEdited = (id, values = store) => {
+            const prefix = `p:${id}:l`;
+            return Object.keys(values).some((key) => key.startsWith(prefix) && /^\d$/.test(key.slice(prefix.length)));
+        };
+        const labelDefault = (key, values = store) => {
+            const m = key.match(/^p:(.*):l(\d)$/);
+            return m && !labelsEdited(m[1], values) ? cfg.labels[+m[2]] || '' : '';
+        };
         const fillFrom = (el, values) => {
             const k = el.getAttribute('data-k');
             const v = values[k];
@@ -643,7 +654,7 @@ ${sideHtml(patients)}
                 el.setAttribute('aria-label', `待辦狀態：${label}，點擊切換`);
                 el.title = `目前：${label}（空白 → ✓ → ✕ → 塗滿）`;
             }
-            else if (/:l\d$/.test(k)) el.value = v !== undefined ? v : cfg.labels[+k.slice(-1)] || '';
+            else if (/:l\d$/.test(k)) el.value = v !== undefined ? v : labelDefault(k, values);
             else el.value = v !== undefined ? v : el.getAttribute('data-def') || '';
             if (k.startsWith('h:') && v !== undefined) el.setAttribute('data-staff-manual', '1');
         };
@@ -793,6 +804,10 @@ ${sideHtml(patients)}
             const m = uMap(kind), def = uDefault(kind, id);
             if (list.length === def.length && list.every((k, i) => k === def[i])) delete m[id]; else m[id] = list;
         };
+        const pinLabels = (id) => {
+            if (labelsEdited(id)) return;
+            uList('l', id).forEach((k) => { store[`p:${id}:l${k}`] = cfg.labels[k] || ''; });
+        };
         const refreshAll = () => all.splice(0, all.length, ...document.querySelectorAll('[data-k]'));
         const renderColumn = (kind, pt, preview) => {
             const id = pt.getAttribute('data-id'), u = UNITS[kind];
@@ -814,7 +829,9 @@ ${sideHtml(patients)}
             if (!preview) refreshAll();
         };
         const uAdd = (kind, pt) => {
-            const id = pt.getAttribute('data-id'), list = uList(kind, id);
+            const id = pt.getAttribute('data-id');
+            if (kind === 'l') pinLabels(id);
+            const list = uList(kind, id);
             const cand = rowIdsOf(id).find((k) => !list.includes(k));
             if (cand === undefined) { toast('單元數不能超過行數（先用最後一行右側的＋加一行）'); return; }
             list.push(cand);
@@ -825,6 +842,7 @@ ${sideHtml(patients)}
             const id = pt.getAttribute('data-id'), u = UNITS[kind], list = uList(kind, id), k = list[ord];
             if (k === undefined) return;
             if (u.used(id, k) && !confirm('這一組有填寫（或勾選）的內容，刪除後無法復原，確定要刪除嗎？')) return;
+            if (kind === 'l') pinLabels(id);
             u.keys(id, k).forEach((key) => { delete store[key]; });
             if (kind === 'c') cMergeKeys(id, k, list).forEach((key) => { delete store[key]; });
             list.splice(ord, 1);
@@ -895,6 +913,15 @@ ${sideHtml(patients)}
             const def = cfg.defaultRows;
             if (list.length === def.length && list.every((v, i) => v === def[i])) delete rowsMap()[id]; else rowsMap()[id] = list;
         };
+        // 舊版資料：已改過部分標籤的病人，其餘標籤原本顯示預設值——一次性把它們固定成目前看到的樣子，升級後畫面不變。
+        if (store.__lv !== 2) {
+            const ids = new Set(Object.keys(store).map((key) => (key.match(/^p:(.*):l\d$/) || [])[1]).filter(Boolean));
+            ids.forEach((id) => uList('l', id).forEach((k) => {
+                const key = `p:${id}:l${k}`;
+                if (!(key in store)) store[key] = cfg.labels[k] || '';
+            }));
+            store.__lv = 2;
+        }
         const askRepaginate = (revert) => {
             save();
             const fail = () => { if (ackSeq === 'repag') ackSeq = null; revert(); save(); toast(DEAD); };
@@ -927,6 +954,7 @@ ${sideHtml(patients)}
                 .concat(q.kind === 'c' ? cMergeKeys(id, k, q.had || prev) : [])));
             const used = plan.some((q) => q.drop.some((k) => UNITS[q.kind].used(id, k)));
             if (used && !confirm('這一行會一併拿掉最後的單元，其中有填寫（或勾選）的內容，刪除後無法復原，確定要刪除嗎？')) return;
+            pinLabels(id);   // 少一行＝標籤區改過：剩下的標籤固定下來，之後加回的行不再冒出預設標籤
             const removed = {};
             dropKeys.forEach((key) => { if (key in store) { removed[key] = store[key]; delete store[key]; } });
             setRowIds(id, next);
@@ -1074,6 +1102,8 @@ ${sideHtml(patients)}
             const el = ev.target;
             const k = el.getAttribute && el.getAttribute('data-k');
             if (!k) return;
+            const lm = k.match(/^p:(.*):l\d$/);
+            if (lm) pinLabels(lm[1]);
             store[k] = el.value;
             if (k.startsWith('h:')) el.setAttribute('data-staff-manual', '1');
             if (el.tagName === 'TEXTAREA' && !el.classList.contains('nt') && !el.classList.contains('tall') && /\n/.test(el.value)) { el.value = el.value.replace(/\s*\n+\s*/g, ' '); store[k] = el.value; }   // 貼上含換行的文字 → 換成空格
@@ -1359,7 +1389,7 @@ ${sideHtml(patients)}
                 if (key === 'n' || key === 'dc') {
                     return pt.querySelector(key === 'n' ? '.nt' : '.discharge input')?.getAttribute('data-def') || '';
                 }
-                return /^l\d/.test(key) ? cfg.labels[Number(key[1])] || '' : '';
+                return /^l\d/.test(key) && !Object.keys(patient.fields).some((name) => /^l\d$/.test(name)) ? cfg.labels[Number(key[1])] || '' : '';
             };
             const keys = new Set([...Object.keys(current.fields), ...Object.keys(incoming.fields)]);
             return [...keys].every((key) => valueOf(current, key) === valueOf(incoming, key));
