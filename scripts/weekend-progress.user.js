@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         NTUH Weekend Progress
 // @namespace    https://ihisaw.ntuh.gov.tw/
-// @version      1.9.0
-// @description  例假日病程批次工具：週五預寫週末草稿（每日各指定 VS，可由主治班表自動帶入員編；「准」亮燈者預出院日當天起不建）／當日確認草稿（TPR 帶入 Objective、Assessment＝Objective、帶入導管）／複製最新 Progress Note 後送出（預出院日當天起略過；Subjective 可自訂、Assessment 可複製／留空／帶入 TPR）
+// @version      1.10.0
+// @description  例假日病程批次工具：新病程沒帶到 PAP（週五 weekly 沒寫 PAP）會從最近的 progress 補回、補不到不送出；週五預寫週末草稿（每日各指定 VS，可由主治班表自動帶入員編；「准」亮燈者預出院日當天起不建）／當日確認草稿（TPR 帶入 Objective、Assessment＝Objective、帶入導管）／複製最新 Progress Note 後送出（預出院日當天起略過；Subjective 可自訂、Assessment 可複製／留空／帶入 TPR）
 // @author       潘岳彤
 // @match        https://ihisaw.ntuh.gov.tw/WebApplication/InPatient/Ward/OpenWard.aspx*
 // @match        https://hchihisaw.ntuh.gov.tw/WebApplication/InPatient/Ward/OpenWard.aspx*
@@ -697,6 +697,153 @@
         } catch { return null; }
     }
 
+    // ── PAP ──
+    // 新病程（含複製）會帶入「最近一筆 note」的 PAP。週五有人寫 weekly 不寫 PAP，若 weekly 晚於 progress，
+    // 之後的新病程就帶不到 PAP → 從最近一筆已完成、有 PAP 的 progress 用 PAP.asmx 抓回來補。
+    // 另外：收合時 ucPAP_txbProblem1 等欄位仍存在，但在隱藏模板 ucPAP_example 裡，寫進去不會被存；
+    // PAP 也可能不在第 1 列。一律以「可見」判斷，寫可見的列。
+    const PAP_PREFIX = 'NTUHWeb1_ProgressNoteMainTab_ucPAP_';
+
+    function visiblePapRows() {
+        return [...document.querySelectorAll(`[id^="${PAP_PREFIX}txbProblem"]`)]
+            .filter(el => /txbProblem\d+$/.test(el.id) && el.offsetParent !== null)
+            .map(el => {
+                const i = el.id.match(/(\d+)$/)[1];
+                return {
+                    problem: el.id,
+                    assess: `${PAP_PREFIX}txbAssessment${i}`,
+                    plan: `${PAP_PREFIX}txbPlan${i}`,
+                };
+            });
+    }
+
+    // 至少一列可見且有內容（Problem／Assessment／Plan 任一）
+    const papFilled = () => visiblePapRows().some(r =>
+        [r.problem, r.assess, r.plan].some(id => document.getElementById(id)?.value.trim()));
+
+    // 每個分頁（Progress／Weekly／OnService…）都有自己的新增PAP，要認 onclick 的 tab 名稱，不能直接用 #Button1
+    function findInsertPapButton() {
+        const buttons = [...document.querySelectorAll('input[type="button"], input[type="submit"], button')];
+        const onclick = el => el.getAttribute('onclick') || '';
+        const forProgress = buttons.filter(el => /InsertPAPTab\s*\(\s*['"]progress['"]\s*\)/i.test(onclick(el)));
+        if (forProgress.length) {
+            return forProgress.find(el => el.closest('[id*="ProgressNoteMainTab"]')) || forProgress[0];
+        }
+        const legacy = document.getElementById('Button1');
+        if (legacy && /InsertPAPTab/i.test(onclick(legacy))) return legacy;
+        return buttons.find(el => (el.value || el.textContent || '').includes('新增PAP')) || null;
+    }
+
+    // 伺服器把特殊字元存成「A + 8 位二進位」代碼（同頁面 DeCodingRecordValue；與查房單 decodeRec 相同）
+    const REC_CODES = [['A0010 0111', "'"], ['A0011 1100', '<'], ['A0011 1110', '>'], ['A0010 0110', '&'],
+        ['A0101 1111', '_'], ['A0000 0000', ','], ['A0000 0001', '+']];
+    const decodeRec = (v) => REC_CODES.reduce((t, [code, ch]) => t.split(code).join(ch),
+        String(Array.isArray(v) ? v[0] ?? '' : v ?? '')).replace(/\r\n?/g, '\n');
+
+    // 病程頁網址的 AccountIDSE（不分大小寫）；查房單與眼科出院病摘都拿它比對清單的 accountno
+    function pageAccountId() {
+        for (const [k, v] of new URLSearchParams(window.location.search)) {
+            if (k.toLowerCase() === 'accountidse' && v) return v;
+        }
+        return document.getElementById('hidAccountNo')?.value || '';
+    }
+
+    // 某一筆 progress 的 PAP；沒內容回 null
+    async function requestPAP(accountNo, seqNo, version) {
+        const url = window.location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '')
+            + 'ProgressNoteControl/Service/PAP.asmx/GetProgressNotePAP';
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json; charset=utf-8' },
+                body: JSON.stringify({
+                    jsonstring: JSON.stringify({ AccountNo: accountNo, SeqNo: seqNo, Version: version }),
+                    notetype: 'progress',
+                }),
+                credentials: 'same-origin',
+            });
+            if (!res.ok) return null;
+            const j = await res.json();
+            const arr = typeof j.d === 'string' ? JSON.parse(j.d) : j.d;
+            const items = (Array.isArray(arr) ? arr : [])
+                .map(it => ({ n: +it.ProblemNumber, problem: decodeRec(it.Problem), assess: decodeRec(it.Assessment), plan: decodeRec(it.Plan) }))
+                .filter(it => it.problem.trim() || it.assess.trim() || it.plan.trim())
+                .sort((a, b) => a.n - b.n);
+            return items.length ? items : null;
+        } catch { return null; }
+    }
+
+    // 複製模式：autoProcess 點選來源 note 後記下 $SelectedNote，優先拿它當 PAP 來源（舊版 grvSOList 清單也能用）
+    let copySource = null;  // { accountNo, seqNo, version, mmdd }
+
+    // PAP 來源：複製來源 → 最近一筆「已完成」progress；回傳 { mmdd, items } 或 { err }
+    async function fetchSourcePAP() {
+        const acct = pageAccountId();
+        if (!acct) return { err: '取不到病人帳號' };
+        if (copySource?.accountNo) {
+            if (copySource.accountNo !== acct) return { err: '來源病程與病人不符' };  // 寫錯病人比沒寫嚴重
+            const items = await requestPAP(copySource.accountNo, copySource.seqNo, copySource.version);
+            if (items) return { mmdd: copySource.mmdd, items };
+        }
+        if (!document.getElementById('tblNoteList')) return { err: '舊版病程清單，無法自動補' };  // grvSOList 版沒有 caseseqno 等屬性
+        const rows = [...document.querySelectorAll('#tblNoteList tbody tr[notetype="progress"]')]
+            .filter(tr => tr.getAttribute('islastverion') === 'true'
+                && ['R', 'V'].includes((tr.getAttribute('completeflag') || '').trim()))
+            .sort((a, b) => (b.getAttribute('insertdatetime') || '').localeCompare(a.getAttribute('insertdatetime') || ''));
+        if (!rows.length) return { err: '找不到已完成的 progress' };
+        for (const tr of rows.slice(0, 5)) {
+            const at = n => tr.getAttribute(n) || '';
+            if (at('accountno') !== acct) return { err: '病程清單與病人不符' };
+            const items = await requestPAP(at('accountno'), at('caseseqno'), at('version'));
+            if (items) {
+                const m = at('insertdatetime').match(/\d{4}[/-](\d{2})[/-](\d{2})/);
+                return { mmdd: m ? `${+m[1]}/${+m[2]}` : '', items };
+            }
+        }
+        return { err: '最近的 progress 都沒有 PAP' };
+    }
+
+    // 新病程／複製／草稿開好後先跑：PAP 有內容就不動；沒有就從最近的 progress 補。
+    // direct=true 時直接賦值不觸發事件（預寫模式慣例，避免 autopostback 重繪）。
+    // 回傳 { ok, note, clicked }：ok=false 時呼叫端不存不送；clicked 表示按過新增PAP（可能重繪其他欄位）
+    async function restorePAP(direct) {
+        // PAP 由 PAP.asmx 晚一點才畫出來：先等 ~2.4s
+        for (let t = 0; t < 16 && !papFilled(); t++) await sleep(150);
+        if (papFilled()) return { ok: true, note: '', clicked: false };
+
+        const src = await fetchSourcePAP();
+        if (!src.items) return { ok: false, note: src.err, clicked: false };
+
+        let clicked = false;
+        for (let have = visiblePapRows().length; have < src.items.length;) {
+            const btn = findInsertPapButton();
+            if (!btn) break;
+            btn.click();
+            clicked = true;
+            for (let t = 0; t < 40 && visiblePapRows().length <= have; t++) await sleep(150);
+            if (visiblePapRows().length <= have) break;  // 按了沒多一列：能帶多少帶多少
+            have = visiblePapRows().length;
+        }
+        const rows = visiblePapRows();
+        if (!rows.length) return { ok: false, note: 'PAP 無法展開', clicked };
+
+        const set = (id, v) => {
+            if (!direct) { fillField(id, v); return; }
+            const el = $id(id);
+            if (el) el.value = v;
+        };
+        const n = Math.min(rows.length, src.items.length);
+        for (let i = 0; i < n; i++) {
+            set(rows[i].problem, src.items[i].problem);
+            set(rows[i].assess, src.items[i].assess);
+            set(rows[i].plan, src.items[i].plan);
+        }
+        const partial = n < src.items.length ? `，只帶入 ${n}/${src.items.length} 個` : '';
+        return { ok: true, note: `已從 ${src.mmdd} progress 帶入 PAP${partial}`, clicked };
+    }
+
+    const PAP_FAIL = '⚠ PAP 無法帶入，未送出請手動';
+
     // ── Plan：把所有有內容的 PAP Plan 欄位改成 Keep current management ──
     function applyPlanOption(options) {
         if (options.plan !== 'keep') return;
@@ -724,7 +871,8 @@
             return '';
         }
         if (options.assess === 'tpr') {
-            return pullVitals(['NTUHWeb1_ProgressNoteMainTab_ucPAP_txbAssessment1']);
+            const row = visiblePapRows()[0];
+            return row ? pullVitals([row.assess]) : 'PAP 未展開';
         }
         return '';
     }
@@ -899,6 +1047,13 @@
             }
 
             const copyType = targetType === 'blank' ? 'blank' : 'progress';
+            const md = (targetDate || '').match(/(\d{1,2})-(\d{1,2})/);
+            copySource = {
+                accountNo: String($SelectedNote.AccountNo || ''),
+                seqNo: $SelectedNote.CaseSeqNo,
+                version: $SelectedNote.Version,
+                mmdd: md ? `${+md[1]}/${+md[2]}` : '',
+            };
             const resultLabel = isYesterday ? '✓' : '✓ (非昨日)';
 
             let copied = false;
@@ -1070,6 +1225,12 @@
         await new Promise(r => setTimeout(r, 500));
 
         const options = getBatchOptions();
+
+        // 複製也是帶「最近一筆 note」的 PAP；沒帶到就從最近的 progress 補，補不到就不送出
+        const pap = await restorePAP(false);
+        if (!pap.ok) { notifyOpener(`${PAP_FAIL}（${pap.note}）`); return; }
+        if (pap.note) resultLabel += ` (${pap.note})`;
+
         const subjText = options.subjText;
         if (subjText) fillField('NTUHWeb1_ProgressNoteMainTab_txbSubject', subjText);
 
@@ -1105,6 +1266,9 @@
             if (reviewerOk) applyReviewerOption(options);
             await new Promise(r => setTimeout(r, 300));
         }
+
+        // 送出前再確認一次：postback 重繪可能把 PAP 收回去或清空
+        if (!papFilled()) { notifyOpener(PAP_FAIL); return; }
 
         const confirmBtn = document.getElementById(
             'NTUHWeb1_ProgressNoteMainTab_btnConfirmProgressNote'
@@ -1236,7 +1400,7 @@
         });
     }
 
-    async function createDraft(offset, vsid) {
+    async function createDraft(offset, vsid, papNotes) {
         const target = addDays(offset);
         const tag = `+${offset}天(${target.getMonth() + 1}/${target.getDate()})`;
 
@@ -1247,10 +1411,18 @@
 
         if (!(await setDraftDateTime(target))) return `${tag}：日期欄位未穩定`;
 
+        // 新病程帶的是最近一筆 note 的 PAP（weekly 沒寫 PAP 就是空的）→ 從最近的 progress 補；按過新增PAP 可能重繪，日期再壓一次
+        const pap = await restorePAP(true);
+        if (!pap.ok) return `${tag}：PAP 無法帶入（${pap.note}），未存草稿請手動`;
+        if (pap.clicked && !(await setDraftDateTime(target))) return `${tag}：日期欄位未穩定`;
+        if (pap.note) papNotes.push(`+${offset} ${pap.note}`);
+        const row = visiblePapRows()[0];
+        if (!row) return `${tag}：PAP 無法帶入，未存草稿請手動`;
+
         const f = {
             vsid: $id(P + 'ucDoctorInfo_vsid'),
-            assess: $id(P + 'ucPAP_txbAssessment1'),
-            plan: $id(P + 'ucPAP_txbPlan1'),
+            assess: $id(row.assess),
+            plan: $id(row.plan),
             save: $id(P + 'btnSaveProgressNote'),
         };
         const missing = Object.keys(f).filter(k => !f[k]);
@@ -1269,7 +1441,7 @@
         try {
             const opts = getBatchOptions();
             const existing = new Set(scanNotes().filter(n => n.type === 'progress').map(n => n.mmdd));
-            const made = [], skipped = [], dcSkipped = [], problems = [];
+            const made = [], skipped = [], dcSkipped = [], problems = [], papNotes = [];
             // 預出院日（准亮燈）當天與之後都不建草稿
             const dc = getBatchPatient()?.dischargeDate || '';
 
@@ -1280,7 +1452,7 @@
                 const mmdd = key.slice(5);
                 if (dc && key >= dc) { dcSkipped.push(`+${offset}`); continue; }
                 if (existing.has(mmdd)) { skipped.push(`+${offset}`); continue; }
-                const err = await createDraft(offset, vsid);
+                const err = await createDraft(offset, vsid, papNotes);
                 if (err) { problems.push(err); break; }  // 失敗就停，避免後面疊出殘缺草稿
                 made.push(`+${offset}`);
             }
@@ -1292,6 +1464,7 @@
                 const [, mo, d] = dc.split('-');
                 parts.push(`預出院 ${+mo}/${+d}，略過 ${dcSkipped.join(' ')}`);
             }
+            if (papNotes.length) parts.push(papNotes.join('；'));
             if (problems.length) parts.push(`⚠ ${problems.join('；')}`);
             notifyOpener((parts.join('；') || '無需建立'));
         } catch (e) {
@@ -1365,6 +1538,11 @@
             const opts = getBatchOptions();
             const notes = [];
 
+            // 草稿沒帶到 PAP（週五 weekly 晚於 progress）→ 從最近的 progress 補；補不到就不送出
+            const pap = await restorePAP(false);
+            if (!pap.ok) { notifyOpener(`${PAP_FAIL}（${pap.note}）`); return; }
+            if (pap.note) notes.push(pap.note);
+
             // Subjective：空的才補 stable
             const subj = $id(P + 'txbSubject');
             if (!subj) { notifyOpener('Subjective 欄位不存在'); return; }
@@ -1375,7 +1553,7 @@
             if (vErr) notes.push(vErr);
             const obj = $id(P + 'txbObject');
             for (let t = 0; obj && !obj.value.trim() && t < 20; t++) await sleep(100);
-            if (obj?.value.trim()) fillField(P + 'ucPAP_txbAssessment1', obj.value);
+            if (obj?.value.trim()) fillField(visiblePapRows()[0]?.assess, obj.value);
             else notes.push('Objective 空白，Assessment 未帶入');
             await pullCatheters();
 
@@ -1390,6 +1568,12 @@
             }
 
             await sleep(opts.reviewer === 'unify' ? 1200 : 300);
+
+            // 送出前再確認一次：postback 重繪可能把 PAP 收回去或清空
+            if (!papFilled()) {
+                notifyOpener(PAP_FAIL + (notes.length ? `（${notes.join('、')}）` : ''));
+                return;
+            }
 
             await clickAndWait(confirmBtn, 6000);
 
