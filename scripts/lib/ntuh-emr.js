@@ -873,10 +873,14 @@
         };
     }
 
+    const NEGATIVE_ALLERGY_RE = /^(?:無|無過敏|nka|nkda|nil|none)$/i;
+
     function parseAllergiesFromBrief(doc) {
         const medNoteText = cleanText(doc.getElementById('TablePatMedNote')?.textContent || '')
             .replace(/^醫療特殊注意事項\s*/, '').trim();
         const table = doc.getElementById('GenerateHtmlForAllergic');
+        const hasTable = Boolean(table);
+        let hasExplicitNegative = NEGATIVE_ALLERGY_RE.test(medNoteText);
         const map = new Map();
         if (table) {
             const rows = extractTableRowsText(table);
@@ -887,7 +891,11 @@
                 const content = cells[1];
                 const reaction = cells[2];
                 const confirmedDate = normalizeDateStr(cells[3]);
-                if (!content || content === '無' || content === '無過敏') continue;
+                if (!content) continue;
+                if (NEGATIVE_ALLERGY_RE.test(content)) {
+                    hasExplicitNegative = true;
+                    continue;
+                }
 
                 const key = `${category}|${content}`;
                 const existing = map.get(key);
@@ -904,6 +912,9 @@
             }
         }
         return {
+            available: true,
+            hasTable,
+            hasExplicitNegative,
             note: medNoteText,
             items: [...map.values()].sort((a, b) => (b.confirmedDate || '').localeCompare(a.confirmedDate || '')),
         };
@@ -1097,7 +1108,7 @@
         const admitMatch = basicText.match(/入院日\s*[:：]\s*(\d{4}[/-]\d{1,2}[/-]\d{1,2})/);
         const dischMatch = basicText.match(/出院日\s*[:：]\s*(\d{4}[/-]\d{1,2}[/-]\d{1,2})/);
 
-        const allTables = doc.querySelectorAll('table');
+        const allTables = [...doc.querySelectorAll('table')];
         const prioritized = [
             ...allTables.filter((t) => /^TableDischargeSummary/i.test(t.id || '')),
             ...allTables.filter((t) => !/^TableDischargeSummary/i.test(t.id || '')),
@@ -1110,7 +1121,7 @@
                 const headingText = cleanText(rows[i].textContent);
                 if (!DISCHARGE_DX_HEADING_RE.test(headingText)) continue;
                 const nextRow = rows[i + 1];
-                const divs = nextRow.querySelectorAll ? nextRow.querySelectorAll('div') : [];
+                const divs = nextRow.querySelectorAll ? [...nextRow.querySelectorAll('div')] : [];
                 const targetDiv = divs.find((d) => /^PanelDischargeContent/i.test(d.id || '')) || divs[0] || getDirectRowCells(nextRow)[0] || nextRow;
                 const lines = extractElementLines(targetDiv);
                 if (lines.length) {
@@ -1679,14 +1690,14 @@
             if (!noteType) continue;
             let insertDateTime = cleanText(tr.getAttribute('insertdatetime') || '');
             if (!insertDateTime && tr.querySelectorAll) {
-                const spans = tr.querySelectorAll('span');
+                const spans = [...tr.querySelectorAll('span')];
                 const fullSpan = spans.find((s) => /_InsertDateTimeFull$/i.test(s.id || ''))
                     || spans.find((s) => /_InsertDateTime$/i.test(s.id || ''));
                 if (fullSpan) insertDateTime = cleanText(fullSpan.textContent || '');
             }
             let noteName = '';
             if (tr.querySelectorAll) {
-                const links = tr.querySelectorAll('a');
+                const links = [...tr.querySelectorAll('a')];
                 const nameLink = links.find((a) => /_NoteName$/i.test(a.id || '')) || links[0];
                 if (nameLink) noteName = cleanText(nameLink.textContent || '');
             }
@@ -1707,8 +1718,7 @@
             });
         }
         if (!accountIdse) return allRows;
-        const matched = allRows.filter((r) => !r.accountNo || r.accountNo === accountIdse);
-        return matched.length ? matched : allRows;
+        return allRows.filter((r) => r.accountNo && r.accountNo === accountIdse);
     }
 
     const NHI_MED_NOTE_TITLE_RE = /(?:健保|藥歷|雲端|\bNHI\b|\bmeds?\b|medication|用藥|藥物)/i;
@@ -1781,12 +1791,15 @@
         if (pn.latestProgress) {
             const p = pn.latestProgress;
             const titleLabel = p.noteName || 'Progress Note';
-            lines.push(`[${titleLabel} ${p.date || ''}]`);
-            if (p.pap?.problem) lines.push(`Problem:\n${p.pap.problem}`);
-            if (p.pap?.assessment) lines.push(`Assessment:\n${p.pap.assessment}`);
-            if (p.pap?.plan) lines.push(`Plan:\n${p.pap.plan}`);
-            if (!p.pap?.problem && !p.pap?.assessment && !p.pap?.plan && p.text) {
-                lines.push(p.text.slice(0, 1200));
+            const bodyLines = [];
+            if (p.pap?.problem) bodyLines.push(`Problem:\n${p.pap.problem}`);
+            if (p.pap?.assessment) bodyLines.push(`Assessment:\n${p.pap.assessment}`);
+            if (p.pap?.plan) bodyLines.push(`Plan:\n${p.pap.plan}`);
+            if (!bodyLines.length && p.text) {
+                bodyLines.push(p.text.slice(0, 1200));
+            }
+            if (bodyLines.length) {
+                lines.push(`[${titleLabel} ${p.date || ''}]`, ...bodyLines);
             }
         }
         if (pn.admission && pn.admission.text) {
@@ -1875,20 +1888,45 @@
         return [...bySeq.values()];
     }
 
+    function hasNoteBodyContent(note) {
+        if (!note) return false;
+        return Boolean(
+            note.pap?.problem
+            || note.pap?.assessment
+            || note.pap?.plan
+            || note.text
+        );
+    }
+
     async function fetchProgressNoteInfo(ctx) {
         const isEmergency = ctx?.patClass === 'E';
         const pnUrl = buildProgressNoteUrl(ctx);
         if (!pnUrl) {
-            return { available: false, patClass: ctx?.patClass || '', isEmergency, url: '', admission: null, latestProgress: null, otherNotes: [], nhiMedNote: null, error: '' };
+            return { available: false, patClass: ctx?.patClass || '', isEmergency, url: '', admission: null, latestProgress: null, otherNotes: [], nhiMedNote: null, partialErrors: [], error: '' };
         }
         const targetOrigin = isEmergency ? deriveEmergencyOrigin(ctx.origin) : ctx.origin;
         const serviceBasePath = isEmergency ? ER_SERVICE_BASE : WARD_SERVICE_BASE;
 
         try {
             const html = await requestText(pnUrl);
-            const rows = parseProgressNoteRows(html, ctx.accountIdse);
+            const allRows = parseProgressNoteRows(html);
+            const rows = ctx.accountIdse ? parseProgressNoteRows(html, ctx.accountIdse) : allRows;
+            if (ctx.accountIdse && allRows.length > 0 && !rows.length) {
+                return {
+                    available: false,
+                    patClass: ctx.patClass || 'I',
+                    isEmergency,
+                    url: pnUrl,
+                    admission: null,
+                    latestProgress: null,
+                    otherNotes: [],
+                    nhiMedNote: null,
+                    partialErrors: [],
+                    error: '病程清單就醫帳號與當前照會不符，已拒用',
+                };
+            }
             if (!rows.length) {
-                return { available: false, patClass: ctx.patClass || 'I', isEmergency, url: pnUrl, admission: null, latestProgress: null, otherNotes: [], nhiMedNote: null, error: '' };
+                return { available: false, patClass: ctx.patClass || 'I', isEmergency, url: pnUrl, admission: null, latestProgress: null, otherNotes: [], nhiMedNote: null, partialErrors: [], error: '' };
             }
 
             const empNo = ctx.empNo || rows.find((r) => r.loginEmpNo)?.loginEmpNo || '';
@@ -1939,6 +1977,12 @@
                         })
                         : Promise.resolve(''),
                 ]);
+                const papError = papRes.status === 'rejected' ? (papRes.reason?.message || String(papRes.reason)) : '';
+                const textError = textRes.status === 'rejected' ? (textRes.reason?.message || String(textRes.reason)) : '';
+                const errorParts = [
+                    papError ? `PAP: ${papError}` : '',
+                    textError ? `內容: ${textError}` : '',
+                ].filter(Boolean);
                 return {
                     date: normalizeDateStr(row.insertDateTime.slice(0, 10)),
                     dateTime: row.insertDateTime,
@@ -1946,10 +1990,11 @@
                     noteName: row.noteName || '',
                     pap: papRes.status === 'fulfilled' ? papRes.value : null,
                     text: textRes.status === 'fulfilled' ? textRes.value : '',
+                    error: errorParts.join('；'),
                 };
             };
 
-            const [admTextRes, latestProgDetail, nhiMedTextRes, ...extraDetails] = await Promise.all([
+            const [admRes, latestProgDetail, nhiMedRes, ...extraDetails] = await Promise.all([
                 admRow && empNo
                     ? requestNoteTableContent(targetOrigin, {
                         accountIdse: ctx.accountIdse,
@@ -1960,8 +2005,11 @@
                         completeFlag: admRow.completeFlag || 'V',
                         noteType: 'admission',
                         serviceBasePath,
-                    }).catch(() => '')
-                    : Promise.resolve(''),
+                    }).then(
+                        (value) => ({ status: 'fulfilled', value }),
+                        (reason) => ({ status: 'rejected', reason })
+                    )
+                    : Promise.resolve({ status: 'fulfilled', value: '' }),
                 fetchNoteDetail(progRow),
                 nhiMedRow && empNo
                     ? requestNoteTableContent(targetOrigin, {
@@ -1973,14 +2021,34 @@
                         completeFlag: nhiMedRow.completeFlag || 'V',
                         noteType: nhiMedRow.noteType,
                         serviceBasePath,
-                    }).catch(() => '')
-                    : Promise.resolve(''),
+                    }).then(
+                        (value) => ({ status: 'fulfilled', value }),
+                        (reason) => ({ status: 'rejected', reason })
+                    )
+                    : Promise.resolve({ status: 'fulfilled', value: '' }),
                 ...additionalRows.map((row) => fetchNoteDetail(row)),
             ]);
 
-            const admText = admTextRes || '';
-            const nhiMedText = nhiMedTextRes || '';
+            const admText = admRes.status === 'fulfilled' ? admRes.value : '';
+            const admError = admRes.status === 'rejected' ? (admRes.reason?.message || String(admRes.reason)) : '';
+            const nhiMedText = nhiMedRes.status === 'fulfilled' ? nhiMedRes.value : '';
+            const nhiMedError = nhiMedRes.status === 'rejected' ? (nhiMedRes.reason?.message || String(nhiMedRes.reason)) : '';
             const otherNotes = extraDetails.filter(Boolean);
+
+            const partialErrors = [];
+            if (admError) partialErrors.push(`Admission Note（${admError}）`);
+            if (latestProgDetail?.error) partialErrors.push(`${latestProgDetail.noteName || 'Progress Note'}（${latestProgDetail.error}）`);
+            for (const note of otherNotes) {
+                if (note.error) partialErrors.push(`${note.noteName || note.noteType || '病程紀錄'}（${note.error}）`);
+            }
+            if (nhiMedError) partialErrors.push(`${nhiMedRow?.noteName || '健保藥歷'}（${nhiMedError}）`);
+
+            const hasAnyBody = Boolean(
+                admText
+                || nhiMedText
+                || hasNoteBodyContent(latestProgDetail)
+                || otherNotes.some(hasNoteBodyContent)
+            );
 
             return {
                 available: !!(admRow || progRow || nhiMedRow || otherNotes.length),
@@ -1990,6 +2058,7 @@
                 admission: admRow ? {
                     date: normalizeDateStr(admRow.insertDateTime.slice(0, 10)),
                     text: admText,
+                    error: admError,
                 } : null,
                 latestProgress: latestProgDetail,
                 otherNotes,
@@ -1999,8 +2068,10 @@
                     noteType: nhiMedRow.noteType,
                     noteName: nhiMedRow.noteName || '健保藥歷',
                     text: nhiMedText,
+                    error: nhiMedError,
                 } : null,
-                error: '',
+                partialErrors,
+                error: !hasAnyBody && partialErrors.length ? partialErrors.join('；') : '',
             };
         } catch (err) {
             return {
@@ -2012,6 +2083,7 @@
                 latestProgress: null,
                 otherNotes: [],
                 nhiMedNote: null,
+                partialErrors: [],
                 error: err?.message || String(err),
             };
         }

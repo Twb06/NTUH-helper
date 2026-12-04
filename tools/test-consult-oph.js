@@ -24,6 +24,19 @@ function parseAttributes(attrStr) {
     return attrs;
 }
 
+function toFakeNodeList(items) {
+    const list = {
+        length: items.length,
+        item: (idx) => items[idx] || null,
+        forEach: (fn, thisArg) => items.forEach((v, i) => fn.call(thisArg, v, i, list)),
+        [Symbol.iterator]: () => items[Symbol.iterator](),
+    };
+    items.forEach((item, idx) => {
+        list[idx] = item;
+    });
+    return list;
+}
+
 function createMiniNode(tag, attrs = {}, parent = null) {
     const node = {
         tagName: tag.toUpperCase(),
@@ -72,13 +85,13 @@ function createMiniNode(tag, attrs = {}, parent = null) {
                 }
             };
             walk(this);
-            return out;
+            return toFakeNodeList(out);
         },
         get rows() {
             return this.querySelectorAll('tr');
         },
         get cells() {
-            return this.children.filter((c) => c.tagName === 'TD' || c.tagName === 'TH');
+            return toFakeNodeList(this.children.filter((c) => c.tagName === 'TD' || c.tagName === 'TH'));
         },
     };
     return node;
@@ -1706,6 +1719,131 @@ assert.equal(elements.get('ntuh-oph-detail-btn').textContent, '摘要: 完整');
         assert(uiHtmlMultiEr.includes('較早病程紀錄（2 筆）'), 'Progress Note UI must render otherNotes details block');
         assert(uiHtmlMultiEr.includes('Glaucoma, OS') && uiHtmlMultiEr.includes('Older progress problem+ detail'), 'otherNotes preview must render decoded content');
 
+        assert(uiHtmlMultiEr.includes('手術 2') && uiHtmlMultiEr.includes('EMRIDSE=OP_A') && uiHtmlMultiEr.includes('EMRIDSE=OP_B'), 'UI must retain both same-day operations with distinct EMRIDSE');
+        assert(uiHtmlMultiEr.includes('Allergy: Unavailable'), 'Missing brief record must render Allergy: Unavailable rather than NKA');
+
+        // 24. PR #17 Review 回歸測試（#1 上下文重驗、#4 帳號不符拒用、#5 Allergy Unavailable/NKA、#6 單左眼/混用 VA mode、#7 Progress Note 子請求失敗保留、#8 同日手術保留）
+        // #6: formatVaSummaryLine 單左眼與不同 mode
+        assert.equal(
+            api.formatVaSummaryLine({ od: null, os: { date: '2026/05/10', mode: 'BCVA', acuity: '0.8', refraction: '' } }),
+            'Last VA: 【20260510】BCVA: (os) 0.8'
+        );
+        assert.equal(
+            api.formatVaSummaryLine({
+                od: { date: '2026/05/10', mode: 'CVA', acuity: '0.9', refraction: '' },
+                os: { date: '2026/05/10', mode: 'BCVA', acuity: '0.8', refraction: '' },
+            }),
+            'Last VA: 【20260510】CVA: (od) 0.9 / 【20260510】BCVA: (os) 0.8'
+        );
+
+        // #5: 過敏狀態區分明確陰性 (NKA) vs 未取得/無陰性紀錄 (Unavailable)
+        const noAllergyDocRes = api.parsePastHistoryFromTexts([], { available: false, hasTable: false, hasExplicitNegative: false, note: '', items: [] }, []);
+        assert.equal(noAllergyDocRes.allergyLine, 'Allergy: Unavailable');
+        assert.equal(noAllergyDocRes.briefAllergyLine, 'Allergy: Unavailable');
+        const emptyAllergyTableRes = api.parseBriefMedicalRecordHtml('<html><body><table id="GenerateHtmlForAllergic"><tr><td>類別</td><td>內容</td><td>反應</td><td>確認時間</td></tr></table></body></html>');
+        assert.equal(emptyAllergyTableRes.allergies.hasExplicitNegative, false);
+        assert.equal(api.parsePastHistoryFromTexts([], emptyAllergyTableRes.allergies, []).allergyLine, 'Allergy: Unavailable');
+        const explicitNegNoteRes = api.parseBriefMedicalRecordHtml('<html><body><table id="TablePatMedNote"><tr><td>醫療特殊注意事項</td></tr><tr><td>無過敏</td></tr></table></body></html>');
+        assert.equal(explicitNegNoteRes.allergies.hasExplicitNegative, true);
+        assert.equal(api.parsePastHistoryFromTexts([], explicitNegNoteRes.allergies, []).allergyLine, 'Allergy: NKA');
+
+        // #8: mergeAndDedupeOps 保留同日不同 EMRIDSE 手術，且不與錯眼或不同術式混淆
+        const sameDayMergedOps = api.mergeAndDedupeOps(
+            [
+                { date: '2026/05/10', emrIdse: 'OP_B', procedure: 'Trabeculectomy (os)', pdfUrl: 'https://ihisaw.ntuh.gov.tw/opB' },
+                { date: '2026/05/10', emrIdse: 'OP_A', procedure: 'Phaco + PCIOL (od)', pdfUrl: 'https://ihisaw.ntuh.gov.tw/opA' },
+            ],
+            [
+                { exactDate: '2026/05/10', procedure: 's/p Phaco (od)', sourceLabel: 'OPD', priority: 4, sourceKey: 'opd1' },
+                { exactDate: '2026/05/10', procedure: 's/p Vitrectomy (os)', sourceLabel: 'OPD', priority: 4, sourceKey: 'opd2' },
+            ]
+        );
+        assert.equal(sameDayMergedOps.filter((o) => o.emrIdse).length, 2, 'Both distinct EMRIDSE operations on same date must survive mergeAndDedupeOps');
+        assert.equal(sameDayMergedOps.length, 3, 'Matching s/p Phaco (od) merges into OP_A while distinct s/p Vitrectomy (os) stays separate');
+
+        // #4: Progress Note 就醫帳號完全不符或缺少 accountno 時不可 fallback 放行
+        const mismatchRows = api.parseProgressNoteRows(erMultiHtml, 'OTHER_ACC');
+        assert.equal(mismatchRows.length, 0, 'Mismatched account rows must be rejected');
+        const noAccountHtml = '<table><tr notetype="progress" caseseqno="9000011" version="1" islastverion="true"><td><a>Progress</a></td></tr></table>';
+        assert.equal(api.parseProgressNoteRows(noAccountHtml, 'ACC_ER2').length, 0, 'Rows missing accountno must not pass when accountIdse is specified');
+        const mismatchPn = await api.fetchProgressNoteInfo({
+            origin: 'https://ihisaw.ntuh.gov.tw',
+            session: 'S1',
+            personId: 'P1',
+            accountIdse: 'OTHER_ACC',
+            patClass: 'E',
+            hosp: 'T0',
+        });
+        assert.equal(mismatchPn.available, false);
+        assert(mismatchPn.error.includes('就醫帳號與當前照會不符'), 'Mismatched encounter must report rejection error');
+
+        // #7: Progress Note 子請求失敗時保留 error 且不產生只有標題的匯入內容
+        sandbox.GM_xmlhttpRequest = ({ method, url, onload }) => {
+            const u = String(url || '');
+            if (method === 'GET' && u.includes('InsertProgressNoteContent.aspx')) {
+                onload({ status: 200, finalUrl: u, responseText: erMultiHtml });
+                return;
+            }
+            onload({ status: 500, finalUrl: u, responseText: '' });
+        };
+        const partialErrPn = await api.fetchProgressNoteInfo({
+            origin: 'https://ihisaw.ntuh.gov.tw',
+            session: 'S1',
+            personId: 'P1',
+            accountIdse: 'ACC_ER2',
+            patClass: 'E',
+            hosp: 'T0',
+        });
+        assert.equal(partialErrPn.available, true);
+        assert(partialErrPn.latestProgress.error.includes('HTTP 500'), 'Per-note request error must be preserved');
+        assert(partialErrPn.nhiMedNote.error.includes('HTTP 500'), 'NHI med request error must be preserved');
+        assert.equal(api.formatProgressNoteSummaryText(partialErrPn), '', 'Failed requests must not produce header-only summary text');
+
+        // #1: 非同步匯入與附加寫入前重驗病人與照會上下文，防止切換後寫入錯頁
+        sandbox.GM_xmlhttpRequest = erMockGmReq;
+        const replyFieldGuard = { value: 'Orig', readOnly: false, disabled: false, dispatchEvent() {} };
+        elements.set('NTUHWeb1_TextboxReplyContent', replyFieldGuard);
+        elements.set('NTUHWeb1_TextboxSuggestion', { value: 'OrigSug', readOnly: false, disabled: false, dispatchEvent() {} });
+        elements.set('NTUHWeb1_PatBasicInfoLabel', { textContent: '急 測試戊(M,1980/1/1,46y)   病:00000001' });
+        elements.set('hiddenPersonId', { value: 'Z166666666' });
+        sandbox.location.search = '?SESSION=SYN_SESSION&PatClass=E&AccountIDSE=ACC_ER2&NotifyIDSE=N_OLD';
+        sandbox.pdfjsLib = {
+            GlobalWorkerOptions: { workerSrc: 'mock-worker' },
+            getDocument: () => ({
+                promise: Promise.resolve({
+                    numPages: 1,
+                    getPage: async () => ({
+                        getTextContent: async () => ({ items: [{ transform: [1, 0, 0, 1, 0, 100], str: '病情：Stale consult body' }] }),
+                    }),
+                }),
+            }),
+        };
+        sandbox.fetch = async (url) => {
+            const u = String(url || '');
+            if (u.includes('QueryOPHReport')) return { ok: true, url: u, json: async () => ({ d: '[]' }) };
+            if (u.includes('SimpleShowiframePage.aspx')) return { ok: true, url: u, text: async () => sameDayTreeHtml };
+            if (u.includes('Func=EMRRecordSeries')) {
+                await new Promise((r) => setTimeout(r, 25));
+                return { ok: true, url: u, arrayBuffer: async () => Buffer.from('%PDF-1.4 mock') };
+            }
+            return { ok: true, url: u, text: async () => '' };
+        };
+        elements.get('ntuh-oph-refresh-btn').listeners.click();
+        await new Promise((r) => setTimeout(r, 40));
+        const importPromise = elements.get('ntuh-oph-body').listeners.click({
+            target: {
+                closest: (sel) => (sel.includes('data-import-consult') ? { getAttribute: () => '2' } : null),
+            },
+        });
+        await new Promise((r) => setTimeout(r, 5));
+        sandbox.location.search = '?SESSION=SYN_SESSION&PatClass=E&AccountIDSE=ACC_ER2&NotifyIDSE=N_NEW';
+        await importPromise;
+        assert.equal(replyFieldGuard.value, 'Orig', 'Stale async consult PDF import must not write after NotifyIDSE changes');
+        assert(elements.get('ntuh-oph-status').textContent.includes('已捨棄過期') || elements.get('ntuh-oph-status').textContent.includes('已拒絕寫入'));
+
+        elements.get('ntuh-oph-append-btn').listeners.click();
+        assert.equal(elements.get('NTUHWeb1_TextboxSuggestion').value, 'OrigSug', 'Summary append must reject write when activeModel context mismatches current page');
+        delete sandbox.pdfjsLib;
         delete sandbox.GM_xmlhttpRequest;
         elements.set('NTUHWeb1_PatBasicInfoLabel', { textContent: '急 測試戊(M,1980/1/1,46y)   病:00000002' });
         elements.get('ntuh-oph-refresh-btn').listeners.click();

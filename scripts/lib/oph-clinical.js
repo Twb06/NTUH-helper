@@ -353,14 +353,63 @@
         return out;
     }
 
+    function extractOpLaterality(text) {
+        const s = String(text || '');
+        const hasOd = /\b(?:od|re|right\s+eye)\b|右眼/i.test(s);
+        const hasOs = /\b(?:os|le|left\s+eye)\b|左眼/i.test(s);
+        const hasOu = /\b(?:ou|be|both\s+eyes?|bilateral)\b|雙眼/i.test(s);
+        if (hasOu || (hasOd && hasOs)) return 'OU';
+        if (hasOd) return 'OD';
+        if (hasOs) return 'OS';
+        return '';
+    }
+
+    function opLateralityConflicts(a, b) {
+        const latA = extractOpLaterality(a?.procedure);
+        const latB = extractOpLaterality(b?.procedure);
+        return (latA === 'OD' && latB === 'OS') || (latA === 'OS' && latB === 'OD');
+    }
+
+    const OP_KEYWORD_STOPWORDS = new Set(['status', 'post', 'oph', 'surgery', 'with', 'and', 'the', 'for', 'eye', 'left', 'right', 'bilateral', 'od', 'os', 'ou', 're', 'le', 'be']);
+
+    function hasOpKeywordOverlap(procA, procB) {
+        const tokens = (txt) => new Set(
+            String(txt || '')
+                .toLowerCase()
+                .split(/[^a-z0-9\u4e00-\u9fff]+/)
+                .filter((t) => t.length >= 2 && !OP_KEYWORD_STOPWORDS.has(t))
+        );
+        const a = tokens(procA);
+        const b = tokens(procB);
+        for (const tok of a) {
+            if (b.has(tok)) return true;
+        }
+        return false;
+    }
+
+    function mergeOpRecord(prev, item) {
+        const takeItem = item.priority < prev.priority
+            || (item.priority === prev.priority && item.procedure.length > prev.procedure.length);
+        const winner = takeItem ? item : prev;
+        const other = takeItem ? prev : item;
+        return {
+            ...winner,
+            emrIdse: winner.emrIdse || other.emrIdse || '',
+            pdfUrl: winner.pdfUrl || other.pdfUrl || '',
+            pdfSummary: winner.pdfSummary || other.pdfSummary || null,
+            doctor: winner.doctor || other.doctor || '',
+        };
+    }
+
     function mergeAndDedupeOps(ophSurgeries = [], extraMentions = []) {
-        const byExactDate = new Map();
+        const datedByDate = new Map();
         const undated = [];
         const undatedSourceKeys = new Set();
 
         const candidates = [
             ...ophSurgeries.map((op) => ({
                 exactDate: normalizeDateStr(op.date || ''),
+                emrIdse: op.emrIdse || '',
                 procedure: cleanText(op.procedure || 'OPH surgery'),
                 doctor: op.doctor || '',
                 pdfUrl: op.pdfUrl || '',
@@ -371,6 +420,7 @@
             })),
             ...extraMentions.map((m) => ({
                 exactDate: normalizeDateStr(m.exactDate || ''),
+                emrIdse: '',
                 procedure: cleanText(m.procedure || ''),
                 doctor: '',
                 pdfUrl: '',
@@ -384,17 +434,28 @@
         for (const item of candidates) {
             if (!item.procedure) continue;
             if (item.exactDate) {
-                const prev = byExactDate.get(item.exactDate);
-                if (!prev) {
-                    byExactDate.set(item.exactDate, item);
-                } else if (item.priority < prev.priority
-                    || (item.priority === prev.priority && item.procedure.length > prev.procedure.length)) {
-                    byExactDate.set(item.exactDate, {
-                        ...item,
-                        pdfUrl: item.pdfUrl || prev.pdfUrl,
-                        pdfSummary: item.pdfSummary || prev.pdfSummary,
-                        doctor: item.doctor || prev.doctor,
-                    });
+                if (!datedByDate.has(item.exactDate)) datedByDate.set(item.exactDate, []);
+                const bucket = datedByDate.get(item.exactDate);
+                let matchIdx = -1;
+                if (item.emrIdse) {
+                    matchIdx = bucket.findIndex((p) => p.emrIdse && p.emrIdse === item.emrIdse);
+                } else {
+                    const identified = bucket
+                        .map((p, idx) => ({ p, idx }))
+                        .filter(({ p }) => Boolean(p.emrIdse) && !opLateralityConflicts(p, item));
+                    if (identified.length === 1 && bucket.filter((p) => p.emrIdse).length === 1) {
+                        matchIdx = identified[0].idx;
+                    } else if (identified.length > 0) {
+                        const kwHit = identified.find(({ p }) => hasOpKeywordOverlap(p.procedure, item.procedure));
+                        if (kwHit) matchIdx = kwHit.idx;
+                    } else {
+                        matchIdx = bucket.findIndex((p) => !p.emrIdse && !opLateralityConflicts(p, item));
+                    }
+                }
+                if (matchIdx >= 0) {
+                    bucket[matchIdx] = mergeOpRecord(bucket[matchIdx], item);
+                } else {
+                    bucket.push(item);
                 }
             } else {
                 // 無完整 YYYY/MM/DD 者：跨來源保留重複，僅擋同一來源物件內的完全相同行
@@ -405,7 +466,9 @@
             }
         }
 
-        const dated = [...byExactDate.values()].sort((a, b) => b.exactDate.localeCompare(a.exactDate));
+        const dated = [...datedByDate.values()]
+            .flat()
+            .sort((a, b) => b.exactDate.localeCompare(a.exactDate) || String(b.emrIdse || '').localeCompare(String(a.emrIdse || '')));
         return [...dated, ...undated];
     }
 
@@ -1052,12 +1115,15 @@
         } else if (allergyFromText) {
             allergyValue = allergyFromText;
             briefAllergyValue = cleanText(allergyFromText.replace(/\s*\([^)]*\)/g, '')) || allergyFromText;
-        } else if (briefAllergies?.note && !/^無過敏?$/.test(briefAllergies.note)) {
+        } else if (briefAllergies?.note && !/^(?:無|無過敏|nka|nkda|nil|none)$/i.test(briefAllergies.note)) {
             allergyValue = briefAllergies.note;
             briefAllergyValue = cleanText(briefAllergies.note.replace(/\s*\([^)]*\)/g, '')) || briefAllergies.note;
-        } else {
+        } else if (briefAllergies?.hasExplicitNegative) {
             allergyValue = 'NKA';
             briefAllergyValue = 'NKA';
+        } else {
+            allergyValue = 'Unavailable';
+            briefAllergyValue = 'Unavailable';
         }
         const allergyLine = `Allergy: ${allergyValue}`;
         const briefAllergyLine = `Allergy: ${briefAllergyValue}`;
@@ -1189,7 +1255,7 @@
         } else {
             const parts = [];
             if (od) parts.push(`【${compactDateStr(od.date) || '?'}】${od.mode}: (od) ${formatEyeVaInline(od)}`);
-            if (os) parts.push(`【${compactDateStr(os.date) || '?'}】${od.mode}: (os) ${formatEyeVaInline(os)}`);
+            if (os) parts.push(`【${compactDateStr(os.date) || '?'}】${os.mode}: (os) ${formatEyeVaInline(os)}`);
             body = parts.join(' / ');
         }
         return includeLabel ? `Last VA: ${body}` : body;
@@ -1732,7 +1798,7 @@
 
         let briefData = {
             identity: {},
-            allergies: { note: '', items: [] },
+            allergies: { available: false, hasTable: false, hasExplicitNegative: false, note: '', items: [] },
             eyeDrops: [],
             surgeries: [],
             admissions: [],

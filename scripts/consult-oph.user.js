@@ -751,8 +751,8 @@
         const adm = pn.admission;
         const nhiMed = pn.nhiMedNote;
         const otherNotes = Array.isArray(pn.otherNotes) ? pn.otherNotes : [];
-        const hasProgOrAdm = Boolean(prog || adm);
         const progPreview = formatProgressNotePreview(prog);
+        const hasProgOrAdm = Boolean(progPreview || adm?.text);
         const progLabel = [prog?.noteName || 'Progress', prog?.dateTime || prog?.date || '?'].filter(Boolean).join(' · ');
         const nhiMedLabel = nhiMed
             ? [nhiMed.noteName || '健保藥歷', nhiMed.dateTime || nhiMed.date || '?'].filter(Boolean).join(' · ')
@@ -771,7 +771,12 @@
                 ${prog ? `
                 <div class="ntuh-oph-row">
                     <div class="ntuh-oph-meta">最新紀錄（${escapeHtml(progLabel)}）</div>
-                    ${progPreview ? `<div class="ntuh-oph-pdf-box">${escapeHtml(progPreview.slice(0, 900))}</div>` : '<div class="ntuh-oph-muted">無 PAP 文字</div>'}
+                    ${progPreview
+                        ? `<div class="ntuh-oph-pdf-box">${escapeHtml(progPreview.slice(0, 900))}</div>`
+                        : (prog.error
+                            ? `<div class="ntuh-oph-pdf-box is-err">讀取失敗：${escapeHtml(prog.error)}</div>`
+                            : '<div class="ntuh-oph-muted">無 PAP 文字</div>')}
+                    ${progPreview && prog.error ? `<div class="ntuh-oph-muted">部分讀取失敗：${escapeHtml(prog.error)}</div>` : ''}
                 </div>` : ''}
                 ${otherNotes.length ? `
                 <details class="ntuh-oph-details">
@@ -782,7 +787,12 @@
                         return `
                             <div class="ntuh-oph-row">
                                 <div class="ntuh-oph-meta">${escapeHtml(label)}</div>
-                                ${preview ? `<div class="ntuh-oph-pdf-box">${escapeHtml(preview.slice(0, 900))}</div>` : '<div class="ntuh-oph-muted">無內容</div>'}
+                                ${preview
+                                    ? `<div class="ntuh-oph-pdf-box">${escapeHtml(preview.slice(0, 900))}</div>`
+                                    : (note.error
+                                        ? `<div class="ntuh-oph-pdf-box is-err">讀取失敗：${escapeHtml(note.error)}</div>`
+                                        : '<div class="ntuh-oph-muted">無內容</div>')}
+                                ${preview && note.error ? `<div class="ntuh-oph-muted">部分讀取失敗：${escapeHtml(note.error)}</div>` : ''}
                             </div>
                         `;
                     }).join('')}
@@ -799,12 +809,18 @@
                     </div>
                     ${nhiMed.text
                         ? `<div class="ntuh-oph-pdf-box">${escapeHtml(nhiMed.text.slice(0, 1200))}</div>`
-                        : '<div class="ntuh-oph-muted">無法直接讀取健保藥歷正文（可點右上開頁查看）</div>'}
+                        : (nhiMed.error
+                            ? `<div class="ntuh-oph-pdf-box is-err">讀取失敗：${escapeHtml(nhiMed.error)}</div>`
+                            : '<div class="ntuh-oph-muted">無法直接讀取健保藥歷正文（可點右上開頁查看）</div>')}
                 </div>` : ''}
                 ${adm ? `
                 <details class="ntuh-oph-details">
                     <summary>Admission Note（${escapeHtml(adm.date || '?')}）</summary>
-                    <div class="ntuh-oph-pdf-box">${escapeHtml((adm.text || '（無內容）').slice(0, 1200))}</div>
+                    ${adm.text
+                        ? `<div class="ntuh-oph-pdf-box">${escapeHtml(adm.text.slice(0, 1200))}</div>`
+                        : (adm.error
+                            ? `<div class="ntuh-oph-pdf-box is-err">讀取失敗：${escapeHtml(adm.error)}</div>`
+                            : '<div class="ntuh-oph-pdf-box">（無內容）</div>')}
                 </details>` : ''}
             </div>
         `;
@@ -893,7 +909,13 @@
         let isFetching = false;
 
         function makeCacheKey(ctx) {
-            return `${normalizeChartNo(ctx.chartNo)}|${ctx.personId}|${ctx.accountIdse}`;
+            return `${normalizeChartNo(ctx?.chartNo)}|${ctx?.personId || ''}|${ctx?.accountIdse || ''}|${ctx?.notifyIdse || ''}`;
+        }
+
+        function isCurrentPageContext(expectedCtx) {
+            if (!expectedCtx) return false;
+            const liveCtx = extractPageContext(document, window.location);
+            return makeCacheKey(liveCtx) === makeCacheKey(expectedCtx);
         }
 
         const bodyEl = panel.querySelector('#ntuh-oph-body');
@@ -932,10 +954,14 @@
             return true;
         }
 
-        async function deliverText(text, successLabel) {
+        async function deliverText(text, successLabel, expectedCtx = null) {
             if (!text) return;
             const fields = getEditableFields(document);
             if (fields.length && targetSelect.value) {
+                if (expectedCtx && !isCurrentPageContext(expectedCtx)) {
+                    setStatus('⚠ 頁面病人或照會單已變更，已拒絕寫入表單', 'ntuh-oph-badge-err');
+                    return;
+                }
                 const el = document.getElementById(targetSelect.value);
                 if (appendToField(el, text)) {
                     const label = targetSelect.options[targetSelect.selectedIndex]?.textContent || targetSelect.value;
@@ -1011,22 +1037,32 @@
             const list = kind === 'op' ? model.ophSurgeries : model.consults;
             const item = list[idx];
             if (!item || !item.pdfUrl || item.pdfLoading) return false;
+            if (!isCurrentPageContext(model.ctx)) {
+                setStatus('⚠ 頁面病人或照會單已變更，已取消讀取 PDF', 'ntuh-oph-badge-warn');
+                return false;
+            }
             item.pdfLoading = true;
             item.pdfError = '';
             renderModel(model);
             try {
                 const text = await fetchPdfText(item.pdfUrl);
+                if (activeModel !== model || !isCurrentPageContext(model.ctx)) {
+                    setStatus('⚠ 頁面病人或照會單已變更，已捨棄過期 PDF 結果', 'ntuh-oph-badge-warn');
+                    return false;
+                }
                 item.pdfSummary = kind === 'op' ? parseSurgeryPdfText(text) : parseConsultPdfText(text);
                 recomputeDerivedClinicalData(model);
                 setStatus('✓ PDF 摘要讀取完成', 'ntuh-oph-badge-ok');
                 return true;
             } catch (err) {
                 item.pdfError = err?.message || String(err);
-                setStatus(`⚠ PDF 讀取失敗：${item.pdfError}`, 'ntuh-oph-badge-warn');
+                if (activeModel === model && isCurrentPageContext(model.ctx)) {
+                    setStatus(`⚠ PDF 讀取失敗：${item.pdfError}`, 'ntuh-oph-badge-warn');
+                }
                 return false;
             } finally {
                 item.pdfLoading = false;
-                if (activeModel === model) renderModel(model);
+                if (activeModel === model && isCurrentPageContext(model.ctx)) renderModel(model);
             }
         }
 
@@ -1042,7 +1078,7 @@
             const worker = async () => {
                 while (queue.length) {
                     const next = queue.shift();
-                    if (!next || activeModel !== model) return;
+                    if (!next || activeModel !== model || !isCurrentPageContext(model.ctx)) return;
                     await readPdfItem(model, next.kind, next.idx);
                 }
             };
@@ -1054,9 +1090,11 @@
             const ctx = extractPageContext(document, window.location);
             const cacheKey = makeCacheKey(ctx);
             if (!forceRefresh && cache.has(cacheKey)) {
-                renderModel(cache.get(cacheKey), cacheKey);
+                const cached = cache.get(cacheKey);
+                if (!isCurrentPageContext(cached.ctx)) return;
+                renderModel(cached, cacheKey);
                 setStatus('✓ 已從暫存載入（同分頁）', 'ntuh-oph-badge-ok');
-                runAutoPdf(cache.get(cacheKey));
+                runAutoPdf(cached);
                 return;
             }
             isFetching = true;
@@ -1067,6 +1105,10 @@
             try {
                 const t0 = nowMs();
                 const model = await loadPatientOphData(ctx);
+                if (!isCurrentPageContext(ctx)) {
+                    setStatus('⚠ 頁面病人或照會單已變更，已捨棄過期查詢結果', 'ntuh-oph-badge-warn');
+                    return;
+                }
                 cache.set(cacheKey, model);
                 renderModel(model, cacheKey);
                 const secs = ((nowMs() - t0) / 1000).toFixed(2);
@@ -1074,8 +1116,10 @@
                 runAutoPdf(model);
             } catch (err) {
                 console.error(LOG, err);
-                bodyEl.innerHTML = `<div class="ntuh-oph-alert">讀取失敗：${escapeHtml(err?.message || String(err))}</div>`;
-                setStatus(`✗ ${err?.message || err}`, 'ntuh-oph-badge-err');
+                if (isCurrentPageContext(ctx)) {
+                    bodyEl.innerHTML = `<div class="ntuh-oph-alert">讀取失敗：${escapeHtml(err?.message || String(err))}</div>`;
+                    setStatus(`✗ ${err?.message || err}`, 'ntuh-oph-badge-err');
+                }
             } finally {
                 isFetching = false;
             }
@@ -1138,17 +1182,27 @@
             const importConsultBtn = e.target.closest('button[data-import-consult]');
             if (importConsultBtn) {
                 const idx = Number(importConsultBtn.getAttribute('data-import-consult'));
-                const consult = activeModel.consults[idx];
+                const sourceModel = activeModel;
+                const sourceCtx = sourceModel.ctx;
+                const consult = sourceModel.consults[idx];
                 if (!consult) return;
+                if (!isCurrentPageContext(sourceCtx)) {
+                    setStatus('⚠ 頁面病人或照會單已變更，已拒絕寫入表單', 'ntuh-oph-badge-err');
+                    return;
+                }
                 if (!consult.pdfSummary) {
-                    const ok = await readPdfItem(activeModel, 'consult', idx);
+                    const ok = await readPdfItem(sourceModel, 'consult', idx);
                     if (!ok) return;
+                }
+                if (activeModel !== sourceModel || !isCurrentPageContext(sourceCtx)) {
+                    setStatus('⚠ 頁面病人或照會單已變更，已拒絕寫入過期照會', 'ntuh-oph-badge-err');
+                    return;
                 }
                 const res = importConsultToFields(consult, document);
                 if (res.mode === 'mapped') {
                     setStatus(`✓ 已將 ${consult.date || ''} 歷史照會分別帶入：${res.filledLabels.join('、')}（保留原內容）`, 'ntuh-oph-badge-ok');
                 } else {
-                    await deliverText(formatConsultImportText(consult), `${consult.date || ''} 歷史照會`);
+                    await deliverText(formatConsultImportText(consult), `${consult.date || ''} 歷史照會`, sourceCtx);
                 }
                 return;
             }
@@ -1173,7 +1227,7 @@
                 const idx = Number(importLfBtn.getAttribute('data-import-lf'));
                 const snap = activeModel.localFindings?.snapshots?.[idx];
                 if (!snap) return;
-                await deliverText(formatLocalFindingsLines(snap, true).join('\n'), 'Local Findings');
+                await deliverText(formatLocalFindingsLines(snap, true).join('\n'), 'Local Findings', activeModel.ctx);
                 return;
             }
 
@@ -1191,7 +1245,7 @@
 
             if (e.target.closest('#ntuh-oph-import-pn-btn')) {
                 const text = formatProgressNoteSummaryText(activeModel.progressNote);
-                await deliverText(text, 'Progress Note');
+                await deliverText(text, 'Progress Note', activeModel.ctx);
                 return;
             }
 
@@ -1209,7 +1263,7 @@
 
             if (e.target.closest('#ntuh-oph-import-nhimed-btn')) {
                 const text = formatNhiMedNoteText(activeModel.progressNote);
-                await deliverText(text, '健保藥歷');
+                await deliverText(text, '健保藥歷', activeModel.ctx);
             }
         });
 
@@ -1226,6 +1280,10 @@
 
         appendBtn.addEventListener('click', () => {
             if (!activeModel) return;
+            if (!isCurrentPageContext(activeModel.ctx)) {
+                setStatus('⚠ 頁面病人或照會單已變更，已拒絕寫入表單', 'ntuh-oph-badge-err');
+                return;
+            }
             const targetId = targetSelect.value;
             const el = document.getElementById(targetId);
             const text = formatSummaryText(activeModel, prefs.detailMode);
