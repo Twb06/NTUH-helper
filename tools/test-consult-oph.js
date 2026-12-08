@@ -639,7 +639,14 @@ assert.equal(genericBrief.meds.length, 3, 'NTUHEmr without drugFilter must retai
 const directOphBrief = NTUHOph.parseOphBriefMedicalRecordHtml(briefHtml);
 assert.equal(directOphBrief.eyeDrops.length, 2, 'NTUHOph.parseOphBriefMedicalRecordHtml must filter to ophthalmic meds');
 const routedDrops = api.applyEyeDropRoutes(brief.eyeDrops, [parsedOpd]);
-assert.equal(routedDrops.find((d) => d.name.includes('Cravit')).route, 'OD');
+assert.equal(routedDrops.find((d) => d.name.includes('Cravit')).route, '', 'Mismatched OPD date must not assign route');
+const sameDateBrief = api.parseBriefMedicalRecordHtml(`<html><body>
+<table id="TableOutPatientDrug">
+  <tr><td>眼 Cravit Oph Soln 0.5% 5 mL/btl</td><td>(20260803, 1 gtt, QID, 7days)</td></tr>
+</table>
+</body></html>`);
+const sameDateRouted = api.applyEyeDropRoutes(sameDateBrief.eyeDrops, [parsedOpd]);
+assert.equal(sameDateRouted.find((d) => d.name.includes('Cravit')).route, 'OD', 'Same-date OPD prescription must assign route');
 
 // 8. parseSurgeryPdfText, parseConsultPdfText & formatConsultImportText
 const opPdf = api.parseSurgeryPdfText(`
@@ -874,7 +881,7 @@ assert(fullText.includes('IPD: 2025/02/19-2025/02/22 眼科部\n. Rhegmatogenous
 assert(fullText.includes('Last VA: 【20261113】CVA: (od) 0.9 x -0.25 DS (os) 0.8 x -0.50 / -0.50 x 15°'));
 assert(fullText.includes('Last IOP: 【20261113】NCT: (od) 20.8 (os) 18.1'));
 assert(fullText.includes('Allergy: Penicillin group (Angioedema)'));
-assert(fullText.includes('[OD]'));
+assert(fullText.includes('Eye Drops:\n2026/10/15: treated at NTUH ER with Erythromycin ointment BID\n2026/09/22: treated at NTUH OPD with Cravit 1gtt QID'));
 
 // 精簡摘要驗證：6a~6h
 assert(briefText.startsWith('56F, with Cataract f/u at Dr. 王醫師 (last visit: 2026/08/03, next visit: 2026/12/30), under FUSONE Eye Drops 1 mg/1 mL (OD BID), Cravit Oph Soln 0.5% (OD QID)'));
@@ -987,8 +994,8 @@ assert.equal(elements.get('ntuh-oph-detail-btn').textContent, '摘要: 完整');
     assert.equal(bodyEl.innerHTML, renderedHtml, 'Reopening panel must preserve rendered DOM without reset');
     assert.equal(bodyEl.scrollTop, 180, 'Reopening panel must preserve scrollTop');
 
-    assert(source.includes('ntuh-emr.js?v=1.3.1'), 'consult-oph @require must pin ntuh-emr.js?v=1.3.1');
-    assert(source.includes('oph-clinical.js?v=1.3.1'), 'consult-oph @require must pin oph-clinical.js?v=1.3.1');
+    assert(source.includes('ntuh-emr.js?v=1.4.0'), 'consult-oph @require must pin ntuh-emr.js?v=1.4.0');
+    assert(source.includes('oph-clinical.js?v=1.4.0'), 'consult-oph @require must pin oph-clinical.js?v=1.4.0');
     assert(source.includes('@connect      ehisaw.ntuh.gov.tw'), 'consult-oph must declare @connect ehisaw.ntuh.gov.tw');
     assert(source.includes('@connect      hchehisaw.ntuh.gov.tw'), 'consult-oph must declare @connect hchehisaw.ntuh.gov.tw');
     assert(!source.includes('GM_openInTab'), 'Must never open background tabs via GM_openInTab');
@@ -1850,6 +1857,285 @@ assert.equal(elements.get('ntuh-oph-detail-btn').textContent, '摘要: 完整');
         await new Promise((r) => setTimeout(r, 40));
         const uiHtmlErr = elements.get('ntuh-oph-body').innerHTML;
         assert(uiHtmlErr.includes('原因：跨網域請求需要 Tampermonkey'), 'Progress Note UI must display error reason when unavailable');
+
+        // 17. PR #17 review fixes + ER blank/NHI Mediation/GetNoteContent/HTMLTableCompareContent + unified eye drop formatter
+        // 17a (#4825394839): pickLatestNoteRow('progress') returns null when only NHI meds / Photo Note exist
+        const specialOnlyRows = [
+            { noteType: 'progress', seqNo: '101', isLastVersion: true, insertDateTime: '2026-12-08 10:00', noteName: 'NHI Mediation', viewerType: 'HTML' },
+            { noteType: 'progress', seqNo: '102', isLastVersion: true, insertDateTime: '2026-12-08 09:00', noteName: 'Photo Note', viewerType: 'HTML' },
+        ];
+        assert.equal(api.pickLatestNoteRow(specialOnlyRows, 'progress'), null, 'pickLatestNoteRow must return null when all progress rows are special notes');
+
+        // 17b: ER blank-only notes with MM-DD span + td[title] full date + GetNoteContent & NHI Mediation parsing
+        const erBlankOnlyHtml = `<table id="NTUHWeb1_ucProgressNoteList_grvSOList"><tbody>
+          <tr caseseqno="8000001" notetype="blank" islastverion="true" accountno="ACC_ER_SYN" completeflag="V" version="1" loginempno="99001" viewertype="HTML" emrdoccode="A00177">
+            <td><a id="NTUHWeb1_ucProgressNoteList_grvSOList_ctrl0_NoteName">Discharge Note</a></td>
+            <td title="紀錄時間:2026/12/08 17:01"><span id="ctrl0_InsertDateTime">12-08</span></td>
+          </tr>
+          <tr caseseqno="202612080000001" notetype="antibiotic" islastverion="true" accountno="ACC_ER_SYN" completeflag="V" version="1" loginempno="99001" viewertype="PDF" emrdoccode="A00108">
+            <td><a id="NTUHWeb1_ucProgressNoteList_grvSOList_ctrl1_NoteName">Valacyclovir HCL</a></td>
+            <td title="紀錄時間:2026/12/08 13:52"><span id="ctrl1_InsertDateTime">12-08</span></td>
+          </tr>
+          <tr caseseqno="8000002" notetype="blank" islastverion="true" accountno="ACC_ER_SYN" completeflag="V" version="1" loginempno="99001" viewertype="HTML" emrdoccode="A00177">
+            <td><a id="NTUHWeb1_ucProgressNoteList_grvSOList_ctrl2_NoteName">NHI Mediation</a></td>
+            <td title="紀錄時間:2026/12/08 10:51"><span id="ctrl2_InsertDateTime">12-08</span></td>
+          </tr>
+        </tbody></table>`;
+        const erBlankRows = sandbox.NTUHEmr.parseProgressNoteRows(erBlankOnlyHtml, 'ACC_ER_SYN');
+        assert.equal(erBlankRows.length, 3);
+        assert.equal(erBlankRows[0].insertDateTime, '2026/12/08 17:01', 'Must extract full timestamp from td[title] when span only has MM-DD');
+        assert.equal(sandbox.NTUHEmr.isNhiMedNoteRow(erBlankRows[2]), true, 'NHI Mediation must be detected as NHI med note');
+
+        const nhiSampleTsv = [
+            '115/06/09\t光明眼科',
+            '門診',
+            '3501029999\t右側眼角膜膿瘍',
+            'H16311\tCephalexin\tCephalexin Capsules 500mg "TBC"\tQID\t3',
+            '115/06/08\t光明眼科',
+            '門診',
+            '3501029999\t右側眼角膜膿瘍',
+            'H16311\tSodium Chloride\tPATEAR EYE LOTIONS "PATRON"\tQ2H\t3',
+            '115/06/08\t光明眼科',
+            '門診',
+            '3501029999\t右側眼角膜膿瘍',
+            'H16311\tLevofloxacin\tCravit ophthalmic solution\tQ2H\t3',
+            '115/06/07\t光明眼科',
+            '門診',
+            '3501029999\t右側眼結膜及角膜損傷',
+            'S0501XA\tChloramphenicol\tCHLORAMPHENICOL 0.25% EYE DROPS "SINPHAR"\tQ2H\t3',
+            '115/06/07\t光明眼科',
+            '門診',
+            '3501029999\t右側眼結膜及角膜損傷',
+            'S0501XA\tErythromycin\tErythrocin Ophthalmic Ointment\tQHS\t3',
+            '115/09/15\t安康藥局',
+            '藥局',
+            '5901029999\t急性扁桃腺炎',
+            'J0380\tAmoxicillin\tAMOXICILLIN CAPSULES 500MG\tTIDPC\t5',
+        ].join('\n');
+
+        sandbox.GM_xmlhttpRequest = ({ method, url, data, onload }) => {
+            const u = String(url || '');
+            if (method === 'GET' && u.includes('ehisaw.ntuh.gov.tw') && u.includes('InsertProgressNoteContent.aspx')) {
+                onload({ status: 200, finalUrl: u, responseText: erBlankOnlyHtml });
+                return;
+            }
+            if (method === 'POST' && u.includes('GetNoteContent')) {
+                const js = JSON.parse(JSON.parse(data || '{}').jsonstring || '{}');
+                if (js.CaseSeqNo === '8000001') {
+                    onload({
+                        status: 200,
+                        finalUrl: u,
+                        responseText: JSON.stringify({
+                            d: JSON.stringify({
+                                NoteTitle: 'Discharge Note',
+                                Content: '出院診斷:corneal ulcer, right eye\n出院狀況:Stable',
+                                InsertDateTimeFullString: '2026-12-08 17:01:54',
+                            }),
+                        }),
+                    });
+                    return;
+                }
+                if (js.CaseSeqNo === '8000002') {
+                    onload({
+                        status: 200,
+                        finalUrl: u,
+                        responseText: JSON.stringify({
+                            d: JSON.stringify({
+                                NoteTitle: 'NHI Mediation',
+                                Content: nhiSampleTsv,
+                                InsertDateTimeFullString: '2026-12-08 10:51:12',
+                            }),
+                        }),
+                    });
+                    return;
+                }
+            }
+            onload({ status: 404, finalUrl: u, responseText: '' });
+        };
+
+        const erBlankPn = await sandbox.NTUHEmr.fetchProgressNoteInfo({
+            origin: 'https://ihisaw.ntuh.gov.tw',
+            session: 'S1',
+            personId: 'P1',
+            accountIdse: 'ACC_ER_SYN',
+            patClass: 'E',
+            hosp: 'T0',
+        });
+        assert.equal(erBlankPn.available, true);
+        assert.equal(erBlankPn.latestProgress.noteName, 'Discharge Note');
+        assert.equal(erBlankPn.latestProgress.date, '2026/12/08');
+        assert(erBlankPn.latestProgress.text.includes('corneal ulcer, right eye'));
+        assert.equal(erBlankPn.nhiMedNote.noteName, 'NHI Mediation');
+        assert.equal(erBlankPn.nhiMedNote.date, '2026/12/08');
+
+        // Fallback to GetNoteTableContent HTMLTableCompareContent when GetNoteContent fails
+        sandbox.GM_xmlhttpRequest = ({ method, url, data, onload }) => {
+            const u = String(url || '');
+            if (method === 'GET' && u.includes('ehisaw.ntuh.gov.tw') && u.includes('InsertProgressNoteContent.aspx')) {
+                onload({ status: 200, finalUrl: u, responseText: erBlankOnlyHtml });
+                return;
+            }
+            if (method === 'POST' && u.includes('GetNoteContent')) {
+                onload({ status: 500, finalUrl: u, responseText: '' });
+                return;
+            }
+            if (method === 'POST' && u.includes('GetNoteTableContent')) {
+                const js = JSON.parse(JSON.parse(data || '{}').jsonstring || '{}');
+                onload({
+                    status: 200,
+                    finalUrl: u,
+                    responseText: JSON.stringify({
+                        d: JSON.stringify({
+                            HTMLTable: '',
+                            HTMLTableCompareContent: `<table><tr><td>CompareBody ${js.CaseSeqNo}</td></tr></table>`,
+                        }),
+                    }),
+                });
+                return;
+            }
+            onload({ status: 404, finalUrl: u, responseText: '' });
+        };
+        const compareFallbackPn = await sandbox.NTUHEmr.fetchProgressNoteInfo({
+            origin: 'https://ihisaw.ntuh.gov.tw',
+            session: 'S1',
+            personId: 'P1',
+            accountIdse: 'ACC_ER_SYN',
+            patClass: 'E',
+            hosp: 'T0',
+        });
+        assert(compareFallbackPn.latestProgress.text.includes('CompareBody 8000001'), 'Must fall back to HTMLTableCompareContent when HTMLTable is empty');
+
+        // 17c (#4757647516): UI must visibly display partialErrors warning when some note requests fail
+        sandbox.GM_xmlhttpRequest = ({ method, url, data, onload }) => {
+            const u = String(url || '');
+            if (method === 'GET' && u.includes('InsertProgressNoteContent.aspx')) {
+                onload({ status: 200, finalUrl: u, responseText: erBlankOnlyHtml });
+                return;
+            }
+            if (method === 'POST' && u.includes('GetNoteContent')) {
+                const js = JSON.parse(JSON.parse(data || '{}').jsonstring || '{}');
+                if (js.CaseSeqNo === '8000001') {
+                    onload({ status: 200, finalUrl: u, responseText: JSON.stringify({ d: JSON.stringify({ Content: 'OK Discharge' }) }) });
+                    return;
+                }
+            }
+            onload({ status: 500, finalUrl: u, responseText: '' });
+        };
+        sandbox.fetch = async (url) => {
+            const u = String(url || '');
+            if (u.includes('QueryOPHReport')) return { ok: true, url: u, json: async () => ({ d: '[]' }) };
+            if (u.includes('SimpleShowiframePage.aspx')) return { ok: true, url: u, text: async () => sameDayTreeHtml };
+            return { ok: true, url: u, text: async () => '' };
+        };
+        elements.set('NTUHWeb1_PatBasicInfoLabel', { textContent: '急 測試戊(M,1980/1/1,46y)   病:00000003' });
+        elements.set('hiddenPersonId', { value: 'Z166666666' });
+        sandbox.location.search = '?SESSION=SYN_SESSION&PatClass=E&AccountIDSE=ACC_ER_SYN';
+        elements.get('ntuh-oph-refresh-btn').listeners.click();
+        await new Promise((r) => setTimeout(r, 40));
+        assert(elements.get('ntuh-oph-body').innerHTML.includes('部分病程讀取失敗：'), 'Partial Progress Note failure alert must be shown at card top');
+
+        // 17d: Unified Ophthalmic Medication formatter (NHI Mediation + EMR OPD/ER + eye split + concentration collision)
+        const parsedNhi = sandbox.NTUHEmr.parseNhiMedNoteText(nhiSampleTsv);
+        assert.equal(parsedNhi.length, 6);
+        const nhiRecords = sandbox.NTUHOph.collectNhiOphMedRecords({ text: nhiSampleTsv });
+        assert.equal(nhiRecords.length, 4, 'Systemic oral drugs (Cephalexin, Amoxicillin) must be excluded');
+        const nhiFormatted = sandbox.NTUHOph.formatOphMedScheduleLines(nhiRecords);
+        assert.deepEqual([...nhiFormatted], [
+            '2026/06/08: OD treated at 光明眼科 with Patear 1gtt Q2H and Cravit 1gtt Q2H',
+            '2026/06/07: OD treated at 光明眼科 with Chloramphenicol 1gtt Q2H and Erythrocin ointment QHS',
+        ]);
+
+        const emrUnifiedLines = sandbox.NTUHOph.formatOphMedScheduleLines([
+            { date: '2026/12/08', facility: 'NTUH ER', eye: '', rawName: '眼1% Antol Eye Drops 1% 10 mL/btl', dose: '1 gtt', freq: 'Q12H' },
+            { date: '2026/12/08', facility: 'NTUH ER', eye: '', rawName: '眼 Cravit Oph Soln 0.5% 5 mL/btl', dose: '1 gtt', freq: 'Q1H' },
+            { date: '2026/12/08', facility: 'NTUH ER', eye: '', rawName: '眼 Cravit Oph Soln 0.5% 5 mL/btl', dose: '1 gtt', freq: 'Q1H' },
+            { date: '2026/12/01', facility: 'NTUH OPD', eye: 'OD', rawName: 'Timolol Eye Drops 0.25% 5 mL/btl', dose: '1 gtt', freq: 'BID' },
+            { date: '2026/12/01', facility: 'NTUH OPD', eye: 'OS', rawName: 'Timolol Eye Drops 0.5% 5 mL/btl', dose: '1 gtt', freq: 'BID' },
+        ]);
+        assert.deepEqual([...emrUnifiedLines], [
+            '2026/12/08: treated at NTUH ER with Antol 1gtt Q12H and Cravit 1gtt Q1H',
+            '2026/12/01: OD treated at NTUH OPD with Timolol 0.25% 1gtt BID',
+            '2026/12/01: OS treated at NTUH OPD with Timolol 0.5% 1gtt BID',
+        ]);
+
+        // 17e (#4825394924): Historical OPH admission without dischargeDate must not absorb later non-OPH surgery
+        const openAdmCheck = sandbox.NTUHOph.classifySurgeries(
+            [{ date: '2026/11/01', procedure: 'Laparoscopic appendectomy', doctor: '外醫師', emrIdse: 'OP_APP' }],
+            [],
+            [],
+            [{ date: '2020/01/10', dischargeDate: '', dept: '眼科部', doctor: '王醫師' }]
+        );
+        assert.equal(openAdmCheck.ophSurgeries.length, 0, 'Open-ended historical OPH admission must not swallow later non-OPH surgery');
+        assert.equal(openAdmCheck.otherSurgeries.length, 1);
+
+        const closedAdmCheck = sandbox.NTUHOph.classifySurgeries(
+            [{ date: '2020/01/12', procedure: 'Unspecified ocular procedure', doctor: '王醫師2', emrIdse: 'OP_CLOSED' }],
+            [],
+            [],
+            [{ date: '2020/01/10', dischargeDate: '2020/01/15', dept: '眼科部', doctor: '王醫師' }]
+        );
+        assert.equal(closedAdmCheck.ophSurgeries.length, 1, 'Closed admission interval with dischargeDate must still match intra-admission surgery');
+
+        // 17f (#4825394976): Non-OPH s/p (e.g. s/p CABG) must stay out of mergedOps and Oph Hx op(+, as above)
+        const nonOphSpModel = {
+            ctx: { banner: { name: '測試己', sex: 'M', age: '70y', chartNo: '00000099' }, chartNo: '00000099' },
+            opdVisits: [],
+            upcomingOpdVisits: [],
+            ophSurgeries: [],
+            otherSurgeries: [],
+            admissions: [],
+            olderAdmissions: [],
+            consults: [],
+            va: { od: null, os: null },
+            iop: { od: null, os: null },
+            eyeDrops: [],
+            allergies: { available: true, hasTable: true, hasExplicitNegative: true, note: '', items: [] },
+            parsedOpdNotes: [],
+            parsedDischarges: [],
+            parsedAdmissions: [],
+            progressNote: {
+                available: true,
+                latestProgress: { date: '2026/12/01', text: 'Past History: HTN(+), ESRD on HD\ns/p CABG on 2024/05/01' },
+                admission: null,
+            },
+        };
+        sandbox.NTUHOph.recomputeDerivedClinicalData(nonOphSpModel);
+        assert.equal(nonOphSpModel.mergedOps.length, 0, 's/p CABG must not enter OPH mergedOps');
+        assert.equal(nonOphSpModel.unclassifiedSpOps.length, 1);
+        assert.equal(nonOphSpModel.pastHistory.ophHxLine, 'Oph Hx: None recorded', 'Non-OPH s/p must not trigger op(+, as above)');
+        // (#4825395299): PMH preserves unmatched text like ESRD on HD
+        assert.equal(nonOphSpModel.pastHistory.pmhLine, 'Past Medical History: HTN(+), ESRD on HD');
+
+        // 17g (#4825395029): Same-day same-eye different procedures must not merge
+        const distinctSameDayOps = sandbox.NTUHOph.mergeAndDedupeOps(
+            [{ date: '2026/05/10', emrIdse: 'OP_PHACO', procedure: 'Phacoemulsification (od)' }],
+            [{ exactDate: '2026/05/10', procedure: 's/p Vitrectomy (od)', sourceLabel: 'OPD', priority: 4, isOph: true }]
+        );
+        assert.equal(distinctSameDayOps.length, 2, 'Distinct same-day same-eye procedures must not be merged');
+
+        // 17h (#4825395104): Colon after eye label must be stripped before NA validation
+        const vaWithColonNa = sandbox.NTUHOph.parseVaLine('VA: OD: 0.8 OS: NA', '2026/10/01');
+        assert.equal(vaWithColonNa.od.acuity, '0.8');
+        assert.equal(vaWithColonNa.os, null, 'OS: NA must be rejected after stripping colon');
+
+        // 17i (#4825395178 & #4825395240): Concentration-aware + same-date/same-source route matching
+        const diffConcDrops = [
+            { source: 'OPD', name: 'Timolol Eye Drops 0.25% 5 mL/btl', latestDate: '2026/12/01', entries: [{ date: '2026/12/01', dose: '1 gtt', freq: 'BID', days: '28' }], route: '' },
+            { source: 'OPD', name: 'Timolol Eye Drops 0.5% 5 mL/btl', latestDate: '2026/12/01', entries: [{ date: '2026/12/01', dose: '1 gtt', freq: 'BID', days: '28' }], route: '' },
+            { source: 'ER', name: 'Cravit Eye Drops 0.5% 5 mL/btl', latestDate: '2026/12/05', entries: [{ date: '2026/12/05', dose: '1 gtt', freq: 'Q2H', days: '3' }], route: '' },
+        ];
+        const concOpdNotes = [{
+            meta: { visitDate: '2026/12/01' },
+            prescriptions: [
+                { name: 'Timolol Eye Drops 0.25%', route: 'OD' },
+                { name: 'Timolol Eye Drops 0.5%', route: 'OS' },
+                { name: 'Cravit Eye Drops 0.5%', route: 'OD' },
+            ],
+        }];
+        const routedDiffConc = sandbox.NTUHOph.applyEyeDropRoutes(diffConcDrops, concOpdNotes);
+        assert.equal(routedDiffConc[0].route, 'OD');
+        assert.equal(routedDiffConc[1].route, 'OS', '0.5% must match OS without colliding with 0.25%');
+        assert.equal(routedDiffConc[2].route, '', 'OPD route must never be applied to ER prescription');
     } finally {
         sandbox.fetch = origFetch2;
         if (origGmReq2 === undefined) delete sandbox.GM_xmlhttpRequest;

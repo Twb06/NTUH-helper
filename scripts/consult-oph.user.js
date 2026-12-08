@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         照會眼鏡猴
 // @namespace    https://github.com/Twb06/NTUH-helper
-// @version      0.6.1
-// @description  在單筆照會紀錄頁一鍵同源直抓眼科登記系統（VA/IOP）與 EMR（眼科門診含各醫師末診與預約、多來源 s/p 手術、住院、歷史照會、Past Hx、Local Findings、眼藥水與過敏史）及住院／急診 Progress Note，免背景分頁呈現摘要，支援 PDF 雙模式切換、一鍵帶入歷史照會至對應欄位與附加至可編輯欄位。
+// @version      0.7.0
+// @description  在單筆照會紀錄頁一鍵同源直抓眼科登記系統（VA/IOP）與 EMR（眼科門診含各醫師末診與預約、多來源 s/p 手術、住院、歷史照會、Past Hx、Local Findings、統一格式眼藥水與過敏史）及住院／急診 Progress Note，免背景分頁呈現摘要，支援 PDF 雙模式切換、一鍵帶入歷史照會至對應欄位與附加至可編輯欄位。
 // @author       Twb06
 // @match        https://ihisaw.ntuh.gov.tw/WebApplication/InPatient/Ward/NotifyOtherDoctor.aspx*
 // @match        https://hchihisaw.ntuh.gov.tw/WebApplication/InPatient/Ward/NotifyOtherDoctor.aspx*
@@ -18,8 +18,8 @@
 // @connect      hchehisaw.ntuh.gov.tw
 // @require      https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/vendor/pdf.min.js
 // @require      https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/lib/ntuh-asmx.js
-// @require      https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/lib/ntuh-emr.js?v=1.3.1
-// @require      https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/lib/oph-clinical.js?v=1.3.1
+// @require      https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/lib/ntuh-emr.js?v=1.4.0
+// @require      https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/lib/oph-clinical.js?v=1.4.0
 // @resource     pdfWorker https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/vendor/pdf.worker.min.js
 // ==/UserScript==
 
@@ -28,7 +28,7 @@
     'use strict';
 
     const LOG = '[ConsultOPH]';
-    const VERSION = '0.6.1';
+    const VERSION = '0.7.0';
     if (typeof NTUHEmr === 'undefined' || typeof NTUHOph === 'undefined') {
         console.error(LOG, '缺少共用模組（NTUHEmr / NTUHOph），請確認 @require 已載入');
         return;
@@ -79,8 +79,10 @@
         || typeof NTUHEmr.buildProgressNoteUrl !== 'function'
         || typeof NTUHEmr.isNhiMedNoteRow !== 'function'
         || typeof NTUHEmr.formatNhiMedNoteText !== 'function'
+        || typeof NTUHEmr.parseNhiMedNoteText !== 'function'
         || typeof NTUHOph.parseOphFutureScheduleHtml !== 'function'
-        || typeof NTUHOph.extractVaIopFromText !== 'function';
+        || typeof NTUHOph.extractVaIopFromText !== 'function'
+        || typeof NTUHOph.formatOphMedScheduleLines !== 'function';
 
     const {
         summarizeOpdByDoctor,
@@ -92,6 +94,16 @@
         recomputeDerivedClinicalData,
         loadPatientOphData,
     } = NTUHOph;
+
+    const collectEmrOphMedRecords = typeof NTUHOph.collectEmrOphMedRecords === 'function'
+        ? NTUHOph.collectEmrOphMedRecords
+        : () => [];
+    const collectNhiOphMedRecords = typeof NTUHOph.collectNhiOphMedRecords === 'function'
+        ? NTUHOph.collectNhiOphMedRecords
+        : () => [];
+    const formatOphMedScheduleLines = typeof NTUHOph.formatOphMedScheduleLines === 'function'
+        ? NTUHOph.formatOphMedScheduleLines
+        : () => [];
 
     const PREFS_KEY = 'ntuh_consult_oph_prefs_v1';
     const AUTO_PDF_LIMIT = 2;
@@ -586,6 +598,8 @@
         const merged = model.mergedOps || [];
         const emrOps = model.ophSurgeries || [];
         const others = model.otherSurgeries || [];
+        const unclassifiedSps = model.unclassifiedSpOps || [];
+        const combinedOtherCount = others.length + unclassifiedSps.length;
 
         const opRows = merged.length
             ? merged.map((op) => {
@@ -607,14 +621,22 @@
             }).join('')
             : '<div class="ntuh-oph-muted">查無明確眼科手術或 s/p 紀錄</div>';
 
-        const otherHtml = others.length
+        const otherHtml = combinedOtherCount
             ? `<details class="ntuh-oph-details">
-                <summary>其他科別／未分類手術（${others.length} 筆，供核對）</summary>
+                <summary>其他科別／未分類手術（${combinedOtherCount} 筆，供核對）</summary>
                 ${others.slice(0, 15).map((op) => `
                     <div class="ntuh-oph-row">
                         <div class="ntuh-oph-row-top">
                             <span>${escapeHtml(op.date)} ${escapeHtml(op.procedure || '')}</span>
                             ${op.pdfUrl ? `<a class="ntuh-oph-link" href="${escapeHtml(op.pdfUrl)}" target="_blank" rel="noopener noreferrer">PDF ↗</a>` : ''}
+                        </div>
+                    </div>
+                `).join('')}
+                ${unclassifiedSps.slice(0, 15).map((sp) => `
+                    <div class="ntuh-oph-row">
+                        <div class="ntuh-oph-row-top">
+                            <span>${sp.exactDate ? `${escapeHtml(sp.exactDate)} ` : ''}${escapeHtml(sp.procedure || '')}</span>
+                            <span class="ntuh-oph-meta">來源：${escapeHtml(sp.sourceLabel || '')}</span>
                         </div>
                     </div>
                 `).join('')}
@@ -751,12 +773,17 @@
         const adm = pn.admission;
         const nhiMed = pn.nhiMedNote;
         const otherNotes = Array.isArray(pn.otherNotes) ? pn.otherNotes : [];
+        const partialErrors = Array.isArray(pn.partialErrors) ? pn.partialErrors : [];
         const progPreview = formatProgressNotePreview(prog);
         const hasProgOrAdm = Boolean(progPreview || adm?.text);
         const progLabel = [prog?.noteName || 'Progress', prog?.dateTime || prog?.date || '?'].filter(Boolean).join(' · ');
         const nhiMedLabel = nhiMed
             ? [nhiMed.noteName || '健保藥歷', nhiMed.dateTime || nhiMed.date || '?'].filter(Boolean).join(' · ')
             : '';
+        const nhiOphLines = (Array.isArray(model.nhiOphMedLines) && model.nhiOphMedLines.length)
+            ? model.nhiOphMedLines
+            : formatOphMedScheduleLines(collectNhiOphMedRecords(nhiMed));
+        const hasNhiMedOutput = Boolean(nhiOphLines.length || nhiMed?.text);
 
         return `
             <div class="ntuh-oph-card">
@@ -768,6 +795,7 @@
                         ${pn.url ? `<a class="ntuh-oph-link" href="${escapeHtml(pn.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(openLinkLabel)}</a>` : ''}
                     </span>
                 </div>
+                ${partialErrors.length ? `<div class="ntuh-oph-alert is-warn">部分病程讀取失敗：${escapeHtml(partialErrors.join('；'))}</div>` : ''}
                 ${prog ? `
                 <div class="ntuh-oph-row">
                     <div class="ntuh-oph-meta">最新紀錄（${escapeHtml(progLabel)}）</div>
@@ -801,17 +829,23 @@
                 <div class="ntuh-oph-row">
                     <div class="ntuh-oph-row-top">
                         <span class="ntuh-oph-meta">💊 健保藥歷（${escapeHtml(nhiMedLabel)}）</span>
-                        ${nhiMed.text ? `
+                        ${hasNhiMedOutput ? `
                         <span class="ntuh-oph-links">
                             <button type="button" class="ntuh-oph-mini" id="ntuh-oph-copy-nhimed-btn">📋 複製</button>
                             ${hasEditable ? '<button type="button" class="ntuh-oph-mini accent" id="ntuh-oph-import-nhimed-btn">➕ 帶入</button>' : ''}
                         </span>` : ''}
                     </div>
-                    ${nhiMed.text
-                        ? `<div class="ntuh-oph-pdf-box">${escapeHtml(nhiMed.text.slice(0, 1200))}</div>`
-                        : (nhiMed.error
-                            ? `<div class="ntuh-oph-pdf-box is-err">讀取失敗：${escapeHtml(nhiMed.error)}</div>`
-                            : '<div class="ntuh-oph-muted">無法直接讀取健保藥歷正文（可點右上開頁查看）</div>')}
+                    ${nhiOphLines.length
+                        ? `<div class="ntuh-oph-pdf-box">${escapeHtml(nhiOphLines.join('\n'))}</div>
+                           <details class="ntuh-oph-details">
+                               <summary>查看原始健保藥歷全文</summary>
+                               <div class="ntuh-oph-pdf-box">${escapeHtml(nhiMed.text.slice(0, 1200))}</div>
+                           </details>`
+                        : (nhiMed.text
+                            ? `<div class="ntuh-oph-pdf-box">${escapeHtml(nhiMed.text.slice(0, 1200))}</div>`
+                            : (nhiMed.error
+                                ? `<div class="ntuh-oph-pdf-box is-err">讀取失敗：${escapeHtml(nhiMed.error)}</div>`
+                                : '<div class="ntuh-oph-muted">無法直接讀取健保藥歷正文（可點右上開頁查看）</div>'))}
                 </div>` : ''}
                 ${adm ? `
                 <details class="ntuh-oph-details">
@@ -826,8 +860,15 @@
         `;
     }
 
-    function renderMedsSection(model) {
+    function renderMedsSection(model, hasEditable) {
         const drops = model.eyeDrops || [];
+        const nhiMed = model.progressNote?.nhiMedNote;
+        const medLines = (Array.isArray(model.allOphMedLines) && model.allOphMedLines.length)
+            ? model.allOphMedLines
+            : formatOphMedScheduleLines([
+                ...collectEmrOphMedRecords(drops),
+                ...collectNhiOphMedRecords(nhiMed),
+            ]);
         const dropsHtml = drops.length
             ? drops.map((d) => {
                 const latest = d.entries[0];
@@ -839,19 +880,29 @@
                     </div>
                 `;
             }).join('')
-            : '<div class="ntuh-oph-muted">近 6 個月門診／3 個月急診無眼科用藥紀錄</div>';
-        const nhiMed = model.progressNote?.nhiMedNote;
+            : '';
         const nhiMedHint = nhiMed
-            ? `<div class="ntuh-oph-meta" style="margin-top:4px;">💊 Progress Note 已偵測到「${escapeHtml(nhiMed.noteName || '健保藥歷')}」（${escapeHtml(nhiMed.date || '?')}），請見上方 Progress Note 卡片</div>`
+            ? `<div class="ntuh-oph-meta" style="margin-top:4px;">💊 Progress Note 已整合「${escapeHtml(nhiMed.noteName || '健保藥歷')}」（${escapeHtml(nhiMed.date || '?')}）眼科用藥</div>`
             : '';
 
         return `
             <div class="ntuh-oph-card">
                 <div class="ntuh-oph-card-hd">
                     <span>💧 近期眼科用藥</span>
-                    <span class="ntuh-oph-meta">用藥 ${drops.length}</span>
+                    <span class="ntuh-oph-links">
+                        ${medLines.length ? '<button type="button" class="ntuh-oph-mini" id="ntuh-oph-copy-meds-btn">📋 複製</button>' : ''}
+                        ${(hasEditable && medLines.length) ? '<button type="button" class="ntuh-oph-mini accent" id="ntuh-oph-import-meds-btn">➕ 帶入</button>' : ''}
+                        <span class="ntuh-oph-meta">整理 ${medLines.length} 行 / EMR ${drops.length} 筆</span>
+                    </span>
                 </div>
-                ${dropsHtml}
+                ${medLines.length
+                    ? `<div class="ntuh-oph-pdf-box">${escapeHtml(medLines.join('\n'))}</div>`
+                    : '<div class="ntuh-oph-muted">近 6 個月門診／3 個月急診及健保藥歷無眼科用藥紀錄</div>'}
+                ${drops.length ? `
+                <details class="ntuh-oph-details">
+                    <summary>展開院內處方明細（${drops.length} 筆）</summary>
+                    ${dropsHtml}
+                </details>` : ''}
                 ${nhiMedHint}
             </div>
         `;
@@ -1019,7 +1070,7 @@
                     ${pills.map((p) => `<span class="ntuh-oph-pill ${p.has ? 'has' : ''}">${escapeHtml(p.label)}</span>`).join('')}
                 </div>
                 ${isStaleSharedLibs
-                    ? `<div class="ntuh-oph-alert is-warn">偵測到舊版共用模組（目前 NTUHEmr v${escapeHtml(NTUHEmr.VERSION || '?')} / NTUHOph v${escapeHtml(NTUHOph.VERSION || '?')}，需 1.3.1+）：預約門診、出院診斷、健保藥歷與新版精簡摘要需先將 <code>scripts/lib/ntuh-emr.js</code> 與 <code>scripts/lib/oph-clinical.js</code> 推送至 GitHub <code>main</code> 並更新 Tampermonkey 外部資源。</div>`
+                    ? `<div class="ntuh-oph-alert is-warn">偵測到舊版共用模組（目前 NTUHEmr v${escapeHtml(NTUHEmr.VERSION || '?')} / NTUHOph v${escapeHtml(NTUHOph.VERSION || '?')}，需 1.4.0+）：預約門診、出院診斷、急診病程、健保藥歷與統一眼科用藥整理需先將 <code>scripts/lib/ntuh-emr.js</code> 與 <code>scripts/lib/oph-clinical.js</code> 推送至 GitHub <code>main</code> 並更新 Tampermonkey 外部資源。</div>`
                     : ''}
                 ${model.identityWarnings.length ? `<div class="ntuh-oph-alert">${model.identityWarnings.map(escapeHtml).join('<br>')}</div>` : ''}
                 ${model.errors.length ? `<div class="ntuh-oph-alert is-warn">${model.errors.map(escapeHtml).join('<br>')}</div>` : ''}
@@ -1029,7 +1080,7 @@
                 ${renderSurgerySection(model)}
                 ${renderAdmissionAndConsultSection(model, hasEditable)}
                 ${renderProgressNoteSection(model, hasEditable)}
-                ${renderMedsSection(model)}
+                ${renderMedsSection(model, hasEditable)}
             `;
         }
 
@@ -1250,11 +1301,13 @@
             }
 
             if (e.target.closest('#ntuh-oph-copy-nhimed-btn')) {
-                const text = formatNhiMedNoteText(activeModel.progressNote);
+                const text = (Array.isArray(activeModel.nhiOphMedLines) && activeModel.nhiOphMedLines.length)
+                    ? activeModel.nhiOphMedLines.join('\n')
+                    : formatNhiMedNoteText(activeModel.progressNote);
                 if (!text) return;
                 try {
                     await navigator.clipboard.writeText(text);
-                    setStatus('✓ 已複製健保藥歷', 'ntuh-oph-badge-ok');
+                    setStatus('✓ 已複製健保眼科藥歷', 'ntuh-oph-badge-ok');
                 } catch (err) {
                     setStatus(`⚠ 複製失敗：${err?.message || err}`, 'ntuh-oph-badge-warn');
                 }
@@ -1262,8 +1315,28 @@
             }
 
             if (e.target.closest('#ntuh-oph-import-nhimed-btn')) {
-                const text = formatNhiMedNoteText(activeModel.progressNote);
-                await deliverText(text, '健保藥歷', activeModel.ctx);
+                const text = (Array.isArray(activeModel.nhiOphMedLines) && activeModel.nhiOphMedLines.length)
+                    ? activeModel.nhiOphMedLines.join('\n')
+                    : formatNhiMedNoteText(activeModel.progressNote);
+                await deliverText(text, '健保眼科藥歷', activeModel.ctx);
+                return;
+            }
+
+            if (e.target.closest('#ntuh-oph-copy-meds-btn')) {
+                const text = Array.isArray(activeModel.allOphMedLines) ? activeModel.allOphMedLines.join('\n') : '';
+                if (!text) return;
+                try {
+                    await navigator.clipboard.writeText(text);
+                    setStatus('✓ 已複製眼科用藥整理', 'ntuh-oph-badge-ok');
+                } catch (err) {
+                    setStatus(`⚠ 複製失敗：${err?.message || err}`, 'ntuh-oph-badge-warn');
+                }
+                return;
+            }
+
+            if (e.target.closest('#ntuh-oph-import-meds-btn')) {
+                const text = Array.isArray(activeModel.allOphMedLines) ? activeModel.allOphMedLines.join('\n') : '';
+                await deliverText(text, '眼科用藥整理', activeModel.ctx);
             }
         });
 

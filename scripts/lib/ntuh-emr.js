@@ -19,7 +19,7 @@
 
     if (typeof module === 'undefined' && root.NTUHEmr) return;
 
-    const VERSION = '1.3.1';
+    const VERSION = '1.4.0';
     const FETCH_TIMEOUT_MS = 15000;
     const PDF_TIMEOUT_MS = 20000;
 
@@ -139,6 +139,20 @@
             return parseCompactDateDigits(s);
         }
         return '';
+    }
+
+    function normalizeRocDateStr(raw) {
+        const s = String(raw || '').trim();
+        if (!s) return '';
+        const m = s.match(/^(\d{2,3})[/\-.](\d{1,2})[/\-.](\d{1,2})(?!\d)/);
+        if (!m) return '';
+        const rocYear = Number(m[1]);
+        if (rocYear <= 0 || rocYear >= 300) return '';
+        return formatValidYmd(rocYear + 1911, Number(m[2]), Number(m[3]));
+    }
+
+    function normalizeRocOrAdDate(raw) {
+        return normalizeDateStr(raw) || normalizeRocDateStr(raw);
     }
 
     function extractDateFromText(text) {
@@ -1695,6 +1709,19 @@
                     || spans.find((s) => /_InsertDateTime$/i.test(s.id || ''));
                 if (fullSpan) insertDateTime = cleanText(fullSpan.textContent || '');
             }
+            if (!insertDateTime || !/^(?:19|20)\d{2}/.test(insertDateTime)) {
+                const titleTargets = [tr, ...(tr.querySelectorAll ? [...tr.querySelectorAll('td, span, a')] : [])];
+                for (const el of titleTargets) {
+                    const title = String(el.getAttribute?.('title') || '');
+                    if (!title) continue;
+                    const tm = title.match(/紀錄時間\s*[:：]\s*((?:19|20)\d{2}[/-]\d{1,2}[/-]\d{1,2}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?)/)
+                        || title.match(/((?:19|20)\d{2}[/-]\d{1,2}[/-]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?)/);
+                    if (tm) {
+                        insertDateTime = cleanText(tm[1]);
+                        break;
+                    }
+                }
+            }
             let noteName = '';
             if (tr.querySelectorAll) {
                 const links = [...tr.querySelectorAll('a')];
@@ -1721,7 +1748,7 @@
         return allRows.filter((r) => r.accountNo && r.accountNo === accountIdse);
     }
 
-    const NHI_MED_NOTE_TITLE_RE = /(?:健保|藥歷|雲端|\bNHI\b|\bmeds?\b|medication|用藥|藥物)/i;
+    const NHI_MED_NOTE_TITLE_RE = /(?:健保|藥歷|雲端|\bNHI\b|\bmeds?\b|medication|mediation|用藥|藥物)/i;
     const PHOTO_NOTE_TITLE_RE = /(?:^|\b)photo\s*note(?:\b|$)/i;
 
     function isNhiMedNoteRow(row) {
@@ -1747,7 +1774,7 @@
         if (!filtered.length) return null;
         if (noteType === 'progress') {
             const nonSpecial = filtered.filter((r) => !isNhiMedNoteRow(r) && !PHOTO_NOTE_TITLE_RE.test(r.noteName || ''));
-            if (nonSpecial.length) return sortNoteRowsLatestFirst(nonSpecial)[0];
+            return nonSpecial.length ? sortNoteRowsLatestFirst(nonSpecial)[0] : null;
         }
         return sortNoteRowsLatestFirst(filtered)[0];
     }
@@ -1817,6 +1844,84 @@
         return `[${tag}]\n${med.text.slice(0, 1500)}`.trim();
     }
 
+    function inferNhiMedEye(diagnosis, name) {
+        const src = `${diagnosis || ''} ${name || ''}`;
+        const hasOd = /右側|右眼|\b(?:OD|RE|right\s+eye)\b/i.test(src);
+        const hasOs = /左側|左眼|\b(?:OS|LE|left\s+eye)\b/i.test(src);
+        const hasOu = /雙側|雙眼|\b(?:OU|BE|bilateral)\b/i.test(src);
+        if (hasOu || (hasOd && hasOs)) return 'OU';
+        if (hasOd) return 'OD';
+        if (hasOs) return 'OS';
+        return '';
+    }
+
+    function parseNhiMedNoteText(text) {
+        const lines = String(text || '')
+            .replace(/\r\n?/g, '\n')
+            .split('\n')
+            .map((l) => l.trim())
+            .filter(Boolean);
+        const out = [];
+        let i = 0;
+        while (i < lines.length) {
+            if (lines[i].includes('\t')) {
+                const cols = lines[i].split('\t').map((c) => cleanText(c));
+                const singleDate = cols.length >= 8 ? normalizeRocOrAdDate(cols[0]) : '';
+                if (singleDate && cols[7]) {
+                    const diagnosis = cols[4] || '';
+                    const name = cols[7] || '';
+                    out.push({
+                        date: singleDate,
+                        rawDate: cols[0],
+                        facility: cols[1] || '',
+                        visitType: cols[2] || '',
+                        facilityCode: cols[3] || '',
+                        diagnosis,
+                        icd10: cols[5] || '',
+                        generic: cols[6] || '',
+                        name,
+                        freq: cols[8] || '',
+                        days: cols[9] || '',
+                        eye: inferNhiMedEye(diagnosis, name),
+                    });
+                    i += 1;
+                    continue;
+                }
+            }
+
+            if (i + 3 < lines.length) {
+                const p0 = lines[i].split('\t').map((c) => cleanText(c));
+                const date = p0.length >= 2 ? normalizeRocOrAdDate(p0[0]) : '';
+                const visitType = cleanText(lines[i + 1]);
+                const p2 = lines[i + 2].split('\t').map((c) => cleanText(c));
+                const p3 = lines[i + 3].split('\t').map((c) => cleanText(c));
+                if (date && !lines[i + 1].includes('\t') && !normalizeRocOrAdDate(visitType) && p2.length >= 1 && p3.length >= 3) {
+                    const diagnosis = cleanText(p2.slice(1).join(' '));
+                    const name = p3[2] || '';
+                    out.push({
+                        date,
+                        rawDate: p0[0],
+                        facility: p0[1] || '',
+                        visitType,
+                        facilityCode: p2[0] || '',
+                        diagnosis,
+                        icd10: p3[0] || '',
+                        generic: p3[1] || '',
+                        name,
+                        freq: p3[3] || '',
+                        days: p3[4] || '',
+                        eye: inferNhiMedEye(diagnosis, name),
+                    });
+                    i += 4;
+                    continue;
+                }
+            }
+
+            i += 1;
+        }
+        return out;
+    }
+
     async function postAsmxJson(url, body, timeoutMs = FETCH_TIMEOUT_MS) {
         const asmx = getAsmx();
         const headers = {
@@ -1849,9 +1954,19 @@
         return unwrapAspNetJson(JSON.parse(text));
     }
 
-    async function requestNoteTableContent(origin, req) {
-        const serviceBase = req.serviceBasePath || WARD_SERVICE_BASE;
-        const inner = await postAsmxJson(`${origin}${serviceBase}/Notes.asmx/GetNoteTableContent`, {
+    function extractNoteTableText(inner) {
+        if (!inner || typeof inner !== 'object') return '';
+        const candidates = [
+            inner.HTMLTable ? noteHtmlToText(inner.HTMLTable) : '',
+            inner.HTMLTableCompareContent ? noteHtmlToText(inner.HTMLTableCompareContent) : '',
+            inner.HTMLTableSpellingCheck ? noteHtmlToText(inner.HTMLTableSpellingCheck) : '',
+            inner.Content ? decodeRec(inner.Content).trim() : '',
+        ];
+        return candidates.find(Boolean) || '';
+    }
+
+    function buildNoteServicePayload(req) {
+        return {
             jsonstring: JSON.stringify({
                 AccountIdse: req.accountIdse,
                 CaseSeqNo: req.seqNo,
@@ -1861,10 +1976,61 @@
                 CompleteFlag: req.completeFlag || 'V',
             }),
             notetype: req.noteType,
+        };
+    }
+
+    async function requestNoteTableContent(origin, req) {
+        const serviceBase = req.serviceBasePath || WARD_SERVICE_BASE;
+        const inner = await postAsmxJson(`${origin}${serviceBase}/Notes.asmx/GetNoteTableContent`, buildNoteServicePayload(req));
+        return extractNoteTableText(inner);
+    }
+
+    async function requestNoteContent(origin, req) {
+        const serviceBase = req.serviceBasePath || WARD_SERVICE_BASE;
+        const inner = await postAsmxJson(`${origin}${serviceBase}/Notes.asmx/GetNoteContent`, buildNoteServicePayload(req));
+        if (!inner || typeof inner !== 'object') return { text: '', dateTime: '', noteTitle: '' };
+        const contentText = inner.Content ? decodeRec(inner.Content).trim() : '';
+        const text = contentText || extractNoteTableText(inner);
+        const dateTime = cleanText(inner.InsertDateTimeFullString || inner.StrInsertDateTime || inner.InsertDateTimeString || '');
+        const noteTitle = cleanText(inner.NoteTitle || '');
+        return { text, dateTime, noteTitle };
+    }
+
+    async function fetchNoteBody(origin, req) {
+        const primaryIsContent = req.noteType === 'blank';
+        const tryContent = () => requestNoteContent(origin, req);
+        const tryTable = async () => ({
+            text: await requestNoteTableContent(origin, req),
+            dateTime: '',
+            noteTitle: '',
         });
-        if (!inner) return '';
-        if (inner.HTMLTable) return noteHtmlToText(inner.HTMLTable);
-        return inner.Content ? decodeRec(inner.Content).trim() : '';
+        const first = primaryIsContent ? tryContent : tryTable;
+        const second = primaryIsContent ? tryTable : tryContent;
+
+        let firstErr = null;
+        let firstRes = { text: '', dateTime: '', noteTitle: '' };
+        try {
+            firstRes = await first();
+            if (firstRes && firstRes.text) return firstRes;
+        } catch (err) {
+            firstErr = err;
+        }
+
+        try {
+            const secondRes = await second();
+            if (secondRes && secondRes.text) {
+                return {
+                    text: secondRes.text,
+                    dateTime: secondRes.dateTime || firstRes.dateTime || '',
+                    noteTitle: secondRes.noteTitle || firstRes.noteTitle || '',
+                };
+            }
+            if (firstErr) return secondRes;
+            return firstRes;
+        } catch {
+            if (firstErr) throw firstErr;
+            return firstRes;
+        }
     }
 
     async function requestProgressPap(origin, accountIdse, row, serviceBasePath = WARD_SERVICE_BASE) {
@@ -1960,12 +2126,12 @@
 
             const fetchNoteDetail = async (row) => {
                 if (!row) return null;
-                const [papRes, textRes] = await Promise.allSettled([
+                const [papRes, bodyRes] = await Promise.allSettled([
                     row.noteType === 'progress'
                         ? requestProgressPap(targetOrigin, ctx.accountIdse, row, serviceBasePath)
                         : Promise.resolve(null),
                     empNo
-                        ? requestNoteTableContent(targetOrigin, {
+                        ? fetchNoteBody(targetOrigin, {
                             accountIdse: ctx.accountIdse,
                             seqNo: row.seqNo,
                             version: row.version,
@@ -1975,28 +2141,32 @@
                             noteType: row.noteType,
                             serviceBasePath,
                         })
-                        : Promise.resolve(''),
+                        : Promise.resolve({ text: '', dateTime: '', noteTitle: '' }),
                 ]);
                 const papError = papRes.status === 'rejected' ? (papRes.reason?.message || String(papRes.reason)) : '';
-                const textError = textRes.status === 'rejected' ? (textRes.reason?.message || String(textRes.reason)) : '';
+                const textError = bodyRes.status === 'rejected' ? (bodyRes.reason?.message || String(bodyRes.reason)) : '';
                 const errorParts = [
                     papError ? `PAP: ${papError}` : '',
                     textError ? `內容: ${textError}` : '',
                 ].filter(Boolean);
+                const bodyVal = bodyRes.status === 'fulfilled' ? bodyRes.value : { text: '', dateTime: '', noteTitle: '' };
+                const rowHasYear = /^(?:19|20)\d{2}/.test(row.insertDateTime || '');
+                const fullDateTime = rowHasYear ? row.insertDateTime : (bodyVal.dateTime || row.insertDateTime);
+                const noteDate = normalizeDateStr(String(fullDateTime || '').slice(0, 10));
                 return {
-                    date: normalizeDateStr(row.insertDateTime.slice(0, 10)),
-                    dateTime: row.insertDateTime,
+                    date: noteDate,
+                    dateTime: fullDateTime,
                     noteType: row.noteType,
-                    noteName: row.noteName || '',
+                    noteName: row.noteName || bodyVal.noteTitle || '',
                     pap: papRes.status === 'fulfilled' ? papRes.value : null,
-                    text: textRes.status === 'fulfilled' ? textRes.value : '',
+                    text: bodyVal.text || '',
                     error: errorParts.join('；'),
                 };
             };
 
             const [admRes, latestProgDetail, nhiMedRes, ...extraDetails] = await Promise.all([
                 admRow && empNo
-                    ? requestNoteTableContent(targetOrigin, {
+                    ? fetchNoteBody(targetOrigin, {
                         accountIdse: ctx.accountIdse,
                         seqNo: admRow.seqNo,
                         version: admRow.version,
@@ -2009,10 +2179,10 @@
                         (value) => ({ status: 'fulfilled', value }),
                         (reason) => ({ status: 'rejected', reason })
                     )
-                    : Promise.resolve({ status: 'fulfilled', value: '' }),
+                    : Promise.resolve({ status: 'fulfilled', value: { text: '', dateTime: '', noteTitle: '' } }),
                 fetchNoteDetail(progRow),
                 nhiMedRow && empNo
-                    ? requestNoteTableContent(targetOrigin, {
+                    ? fetchNoteBody(targetOrigin, {
                         accountIdse: ctx.accountIdse,
                         seqNo: nhiMedRow.seqNo,
                         version: nhiMedRow.version,
@@ -2025,15 +2195,24 @@
                         (value) => ({ status: 'fulfilled', value }),
                         (reason) => ({ status: 'rejected', reason })
                     )
-                    : Promise.resolve({ status: 'fulfilled', value: '' }),
+                    : Promise.resolve({ status: 'fulfilled', value: { text: '', dateTime: '', noteTitle: '' } }),
                 ...additionalRows.map((row) => fetchNoteDetail(row)),
             ]);
 
-            const admText = admRes.status === 'fulfilled' ? admRes.value : '';
+            const admVal = admRes.status === 'fulfilled' ? admRes.value : { text: '', dateTime: '' };
+            const admText = admVal?.text || '';
             const admError = admRes.status === 'rejected' ? (admRes.reason?.message || String(admRes.reason)) : '';
-            const nhiMedText = nhiMedRes.status === 'fulfilled' ? nhiMedRes.value : '';
+            const nhiMedVal = nhiMedRes.status === 'fulfilled' ? nhiMedRes.value : { text: '', dateTime: '', noteTitle: '' };
+            const nhiMedText = nhiMedVal?.text || '';
             const nhiMedError = nhiMedRes.status === 'rejected' ? (nhiMedRes.reason?.message || String(nhiMedRes.reason)) : '';
             const otherNotes = extraDetails.filter(Boolean);
+
+            const admDateTime = /^(?:19|20)\d{2}/.test(admRow?.insertDateTime || '')
+                ? admRow.insertDateTime
+                : (admVal?.dateTime || admRow?.insertDateTime || '');
+            const nhiMedDateTime = /^(?:19|20)\d{2}/.test(nhiMedRow?.insertDateTime || '')
+                ? nhiMedRow.insertDateTime
+                : (nhiMedVal?.dateTime || nhiMedRow?.insertDateTime || '');
 
             const partialErrors = [];
             if (admError) partialErrors.push(`Admission Note（${admError}）`);
@@ -2056,17 +2235,17 @@
                 isEmergency,
                 url: pnUrl,
                 admission: admRow ? {
-                    date: normalizeDateStr(admRow.insertDateTime.slice(0, 10)),
+                    date: normalizeDateStr(String(admDateTime || '').slice(0, 10)),
                     text: admText,
                     error: admError,
                 } : null,
                 latestProgress: latestProgDetail,
                 otherNotes,
                 nhiMedNote: nhiMedRow ? {
-                    date: normalizeDateStr(nhiMedRow.insertDateTime.slice(0, 10)),
-                    dateTime: nhiMedRow.insertDateTime,
+                    date: normalizeDateStr(String(nhiMedDateTime || '').slice(0, 10)),
+                    dateTime: nhiMedDateTime,
                     noteType: nhiMedRow.noteType,
-                    noteName: nhiMedRow.noteName || '健保藥歷',
+                    noteName: nhiMedRow.noteName || nhiMedVal?.noteTitle || '健保藥歷',
                     text: nhiMedText,
                     error: nhiMedError,
                 } : null,
@@ -2106,6 +2285,8 @@
         escapeHtml,
         formatValidYmd,
         normalizeDateStr,
+        normalizeRocDateStr,
+        normalizeRocOrAdDate,
         extractDateFromText,
         compactDateStr,
         todayDateStr,
@@ -2166,7 +2347,9 @@
         parsePapResponse,
         formatProgressNoteSummaryText,
         formatNhiMedNoteText,
+        parseNhiMedNoteText,
         requestNoteTableContent,
+        requestNoteContent,
         requestProgressPap,
         fetchProgressNoteInfo,
     };

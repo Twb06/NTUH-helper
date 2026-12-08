@@ -63,11 +63,14 @@
         parseSimpleNoteBodyText,
         formatConsultImportText: formatBaseConsultImportText,
         formatProgressNoteSummaryText,
+        parseNhiMedNoteText: parseBaseNhiMedNoteText,
         fetchWithTimeout,
         fetchProgressNoteInfo,
     } = emr;
 
-    const VERSION = '1.3.1';
+    const parseNhiMedNoteText = typeof parseBaseNhiMedNoteText === 'function' ? parseBaseNhiMedNoteText : () => [];
+
+    const VERSION = '1.4.0';
     const OPH_REPORT_YEARS = 5;
     const MAX_OPD_FALLBACK_FETCH = 5;
     const MAX_OPD_DOCTOR_FETCH = 5;
@@ -81,7 +84,8 @@
         + 'Lucentis|Eylea|Avastin|Vabysmo|Panretinal\\s*photocoagulation|\\bPRP\\b|'
         + '(?:Retinal|Argon|YAG|SLT|ALT|Panretinal|Macular|Focal|Grid|Iris|Eye)\\s*Laser|'
         + 'Laser\\s*(?:retinopexy|iridotomy|trabeculoplasty|photocoagulation|capsulotomy)|'
-        + 'YAG\\s*capsulotomy|Enucleation|Evisceration|Exenteration|Cornea|Conjunctiv|Retina|'
+        + 'YAG\\s*capsulotomy|\\bLPI\\b|\\bTSCPC\\b|\\bLASIK\\b|\\bPRK\\b|\\bSMILE\\b|\\bCXL\\b|\\bAGV\\b|'
+        + 'Enucleation|Evisceration|Exenteration|Cornea|Conjunctiv|Retina|Ocular|Ophthalm|'
         + 'Glaucoma|Chalazion|Hordeolum|Entropion|Ectropion|Trichiasis|Symblepharon|'
         + 'Canthoplasty|Punctoplasty|Orbitotomy|Lacrimal|Iridectomy|Cyclophotocoagulation|\\bCPC\\b|'
         + '(?:^|[\\s(,/])(?:od|os|ou)(?:$|[\\s),/])|'
@@ -90,7 +94,7 @@
         'i'
     );
 
-    const OPH_MED_NAME_RE = /(?:^(?:自費\s*)?眼\s|Eye\s*(?:Drops?|Oint(?:ment)?|Gel)|Oph(?:thalmic)?\s*(?:Susp|Soln|Sol|Oint|Gel)|眼藥水|眼藥膏|點眼液|眼用凝膠)/i;
+    const OPH_MED_NAME_RE = /(?:^(?:自費\s*)?眼(?:\s|\d|%)|Eye\s*(?:Drops?|Oint(?:ment)?|Gel|Lot(?:ion)?s?)|Oph(?:thalmic)?\s*(?:Susp(?:ension)?|Sol(?:ution|n)?|Oint(?:ment)?|Gel|Emulsion|Drops?)|眼藥水|眼藥膏|點眼液|眼用凝膠|眼用)/i;
     const OPH_DEPT_RE = /眼科/;
     const OPH_WARD_RE = /^12A/i;
 
@@ -232,7 +236,7 @@
             const byKeyword = OPH_SURGERY_KEYWORDS_RE.test(op.procedure || '');
             const byDoctor = !!(op.doctor && ophDoctors.has(cleanText(op.doctor)));
             const byDate = ophDates.some((d) => dateDiffDays(op.date, d) <= 1)
-                || admissions.some((a) => a.date && op.date && op.date >= a.date && (!a.dischargeDate || op.date <= a.dischargeDate));
+                || admissions.some((a) => a.date && a.dischargeDate && op.date && op.date >= a.date && op.date <= a.dischargeDate);
             if (byKeyword || byDoctor || byDate) {
                 const reason = [byKeyword ? '術式關鍵字' : '', byDate ? '眼科就診同日' : '', byDoctor ? '眼科醫師' : ''].filter(Boolean).join('＋');
                 ophSurgeries.push({ ...op, matchReason: reason });
@@ -298,7 +302,12 @@
         return { admissions: enriched, olderAdmissions: flaggedOlder };
     }
 
-    function extractStatusPostOps(text, sourceLabel, priority = 4, sourceKey = '') {
+    function isOphOpProcedure(text) {
+        return OPH_SURGERY_KEYWORDS_RE.test(String(text || ''));
+    }
+
+    function extractStatusPostOps(text, sourceLabel, priority = 4, sourceKey = '', options = {}) {
+        const ophOnly = Boolean(options && options.ophOnly);
         const out = [];
         const lines = String(text || '').replace(/\r/g, '').split('\n');
         const seenWithinSource = new Set();
@@ -338,6 +347,9 @@
             displayText = cleanText(displayText);
             if (!displayText || displayText.length < 5) continue;
 
+            const isOph = isOphOpProcedure(displayText);
+            if (ophOnly && !isOph) continue;
+
             const dedupeInDoc = `${exactDate}|${displayText.toLowerCase()}`;
             if (seenWithinSource.has(dedupeInDoc)) continue;
             seenWithinSource.add(dedupeInDoc);
@@ -348,6 +360,7 @@
                 sourceLabel,
                 priority,
                 sourceKey: sourceKey || sourceLabel,
+                isOph,
             });
         }
         return out;
@@ -370,7 +383,28 @@
         return (latA === 'OD' && latB === 'OS') || (latA === 'OS' && latB === 'OD');
     }
 
-    const OP_KEYWORD_STOPWORDS = new Set(['status', 'post', 'oph', 'surgery', 'with', 'and', 'the', 'for', 'eye', 'left', 'right', 'bilateral', 'od', 'os', 'ou', 're', 'le', 'be']);
+    const OP_KEYWORD_STOPWORDS = new Set([
+        'status', 'post', 'oph', 'op', 'sx', 'sp', 's', 'operation', 'procedure', 'surgery',
+        'with', 'and', 'the', 'for', 'eye', 'left', 'right', 'bilateral', 'od', 'os', 'ou', 're', 'le', 'be',
+    ]);
+
+    const OP_PROCEDURE_GROUPS = [
+        /(?:phaco(?:emulsification)?|cataract|\biol\b|\bpciol\b|\baciol\b|ecce|icce|白內障|人工水晶體)/i,
+        /(?:vitrectomy|\bppv\b|玻璃體切除)/i,
+        /(?:intravitreal|\bivi\b|anti-?vegf|lucentis|eylea|avastin|vabysmo|眼內注[射藥])/i,
+        /(?:trabeculectomy|trabeculotomy|goniotomy|tube\s*shunt|ahmed\s*valve|\bagv\b|青光眼)/i,
+        /(?:\bpkp\b|dalk|dsaek|dmek|keratoplasty|角膜移植)/i,
+        /(?:pterygium|翼狀贅片)/i,
+        /(?:panretinal\s*photocoagulation|\bprp\b|retinal\s*laser|laser\s*(?:retinopexy|photocoagulation))/i,
+        /(?:yag\s*capsulotomy|laser\s*capsulotomy)/i,
+        /(?:\blpi\b|iridotomy|iridectomy)/i,
+        /(?:ptosis|levator|frontalis\s*sling|眼瞼下垂)/i,
+        /(?:\bdcr\b|dacryocystorhinostomy|鼻淚管)/i,
+        /(?:strabismus|rc\s*\+\s*rs|recession|resection|斜視)/i,
+        /(?:scleral\s*buckle|鞏膜扣壓)/i,
+        /(?:chalazion|hordeolum|霰粒腫|麥粒腫)/i,
+        /(?:blepharoplasty|entropion|ectropion|trichiasis|眼瞼)/i,
+    ];
 
     function hasOpKeywordOverlap(procA, procB) {
         const tokens = (txt) => new Set(
@@ -385,6 +419,13 @@
             if (b.has(tok)) return true;
         }
         return false;
+    }
+
+    function isSameOpProcedure(procA, procB) {
+        if (hasOpKeywordOverlap(procA, procB)) return true;
+        const a = String(procA || '');
+        const b = String(procB || '');
+        return OP_PROCEDURE_GROUPS.some((re) => re.test(a) && re.test(b));
     }
 
     function mergeOpRecord(prev, item) {
@@ -442,14 +483,11 @@
                 } else {
                     const identified = bucket
                         .map((p, idx) => ({ p, idx }))
-                        .filter(({ p }) => Boolean(p.emrIdse) && !opLateralityConflicts(p, item));
-                    if (identified.length === 1 && bucket.filter((p) => p.emrIdse).length === 1) {
+                        .filter(({ p }) => Boolean(p.emrIdse) && !opLateralityConflicts(p, item) && isSameOpProcedure(p.procedure, item.procedure));
+                    if (identified.length > 0) {
                         matchIdx = identified[0].idx;
-                    } else if (identified.length > 0) {
-                        const kwHit = identified.find(({ p }) => hasOpKeywordOverlap(p.procedure, item.procedure));
-                        if (kwHit) matchIdx = kwHit.idx;
                     } else {
-                        matchIdx = bucket.findIndex((p) => !p.emrIdse && !opLateralityConflicts(p, item));
+                        matchIdx = bucket.findIndex((p) => !p.emrIdse && !opLateralityConflicts(p, item) && isSameOpProcedure(p.procedure, item.procedure));
                     }
                 }
                 if (matchIdx >= 0) {
@@ -631,7 +669,7 @@
     }
 
     function splitVaEyeSegment(rawSeg) {
-        let seg = cleanText(rawSeg);
+        let seg = cleanText(rawSeg).replace(/^[:：=\s]+/, '').replace(/[;,]+$/, '').trim();
         let note = '';
         const noteMatch = seg.match(/\(\s*註\s*[:：]\s*([^)]*)\)\s*$/);
         if (noteMatch) {
@@ -958,13 +996,72 @@
         return { va, iop };
     }
 
+    function detectMedDosageForm(rawName) {
+        const s = String(rawName || '');
+        if (/\b(?:oint(?:ment)?|ung)\b|眼藥膏|眼用軟膏/i.test(s)) return 'ointment';
+        if (/\bgel\b|眼用凝膠/i.test(s)) return 'gel';
+        return 'drop';
+    }
+
+    function extractStrengthTokens(rawName) {
+        const withoutPkg = String(rawName || '')
+            .replace(/\b\d+(?:\.\d+)?\s*(?:ml|g|gm)\s*\/\s*(?:btl|bot|bottle|tube|vial|pk|pkg|pcs)\b/gi, ' ')
+            .replace(/\b\d+(?:\.\d+)?\s*ml\b/gi, ' ');
+        const tokens = [];
+        const addToken = (tok) => {
+            if (tok && !tokens.includes(tok)) tokens.push(tok);
+        };
+        for (const m of withoutPkg.matchAll(/(\d+(?:\.\d+)?)\s*%/g)) {
+            addToken(`${Number(m[1])}%`);
+        }
+        for (const m of withoutPkg.matchAll(/(\d+(?:\.\d+)?)\s*(mg\/ml|mg|mcg|iu\/ml)/gi)) {
+            addToken(`${Number(m[1])}${m[2].toLowerCase()}`);
+        }
+        return tokens.sort();
+    }
+
+    function normalizeMedMatchKey(rawName) {
+        const form = detectMedDosageForm(rawName);
+        const strengths = extractStrengthTokens(rawName);
+        const stripped = cleanText(rawName)
+            .replace(/^(?:自費\s*)?眼(?:\s*\d+(?:\.\d+)?%\s*|\s+)/, '')
+            .replace(/["'「」][^"'「」]*["'」]/g, ' ')
+            .replace(/\([^)]*\)/g, ' ')
+            .replace(/\b\d+(?:\.\d+)?\s*(?:ml|g|gm)\s*\/\s*(?:btl|bot|bottle|tube|vial|pk|pkg|pcs)\b/gi, ' ')
+            .replace(/\b\d+(?:\.\d+)?\s*ml\b/gi, ' ')
+            .replace(/\b(?:ophthalmic|oph\.?)\s*(?:suspension|susp\.?|solution|soln\.?|sol\.?|ointment|oint\.?|gel|emulsion|drops?|lotions?|lotion)\b/gi, ' ')
+            .replace(/\b(?:eye)\s*(?:drops?|drop|ointment|oint\.?|gel|lotions?|lotion)\b/gi, ' ')
+            .replace(/(?:眼藥水|眼藥膏|點眼液|眼用凝膠|眼用液劑|眼用軟膏|眼用)/g, ' ')
+            .replace(/\d+(?:\.\d+)?\s*%/g, ' ')
+            .replace(/\d+(?:\.\d+)?\s*(?:mg\/ml|mg|mcg|iu\/ml)\b/gi, ' ')
+            .toLowerCase()
+            .replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ')
+            .trim();
+        return { baseKey: stripped, form, strengths };
+    }
+
+    function isSameMedicationForRoute(nameA, nameB) {
+        const a = normalizeMedMatchKey(nameA);
+        const b = normalizeMedMatchKey(nameB);
+        if (!a.baseKey || !b.baseKey) return false;
+        if (a.baseKey !== b.baseKey) return false;
+        if (a.form !== b.form) return false;
+        if (a.strengths.length > 0 || b.strengths.length > 0) {
+            return a.strengths.join(',') === b.strengths.join(',');
+        }
+        return true;
+    }
+
     function applyEyeDropRoutes(eyeDrops, parsedOpdList) {
         const routeEntries = [];
         for (const opd of parsedOpdList || []) {
+            const visitDate = normalizeDateStr(opd.meta?.visitDate || '');
+            if (!visitDate) continue;
             for (const rx of opd.prescriptions || []) {
                 if (/\b(?:OD|OS|OU)\b/i.test(rx.route)) {
                     routeEntries.push({
-                        nameKey: cleanText(rx.name).toLowerCase(),
+                        visitDate,
+                        name: rx.name,
                         route: cleanText(rx.route).toUpperCase(),
                     });
                 }
@@ -972,13 +1069,25 @@
         }
         if (!routeEntries.length) return eyeDrops;
         return (eyeDrops || []).map((med) => {
-            if (med.route) return med;
-            const medKey = cleanText(med.name).replace(/^(?:自費\s*)?眼\s*/, '').toLowerCase();
-            const found = routeEntries.find((r) => {
-                const rKey = r.nameKey.replace(/^(?:自費\s*)?眼\s*/, '');
-                return rKey.includes(medKey.slice(0, 14)) || medKey.includes(rKey.slice(0, 14));
+            if (med.source !== 'OPD') return med;
+            const updatedEntries = (med.entries || []).map((entry) => {
+                if (entry.route) return entry;
+                const matches = routeEntries.filter((r) => (
+                    r.visitDate === entry.date
+                    && isSameMedicationForRoute(med.name, r.name)
+                ));
+                const distinctRoutes = new Set(matches.map((m) => m.route));
+                if (distinctRoutes.size === 1) {
+                    return { ...entry, route: [...distinctRoutes][0] };
+                }
+                return { ...entry, route: '' };
             });
-            return found ? { ...med, route: found.route } : med;
+            const latestRoute = med.route || updatedEntries[0]?.route || '';
+            return {
+                ...med,
+                route: latestRoute,
+                entries: updatedEntries,
+            };
         });
     }
 
@@ -1007,11 +1116,27 @@
         return tokens;
     }
 
+    function hasBalancedParens(str) {
+        let depth = 0;
+        for (const ch of String(str || '')) {
+            if (ch === '(') depth += 1;
+            else if (ch === ')') {
+                depth -= 1;
+                if (depth < 0) return false;
+            }
+        }
+        return depth === 0;
+    }
+
     function parsePmhBody(rawBody) {
         const stdMap = new Map();
         const extraMap = new Map();
         const body = cleanText(rawBody);
         if (!body) return { hasPairs: false, line: '' };
+
+        if (!hasBalancedParens(body)) {
+            return { hasPairs: false, line: body };
+        }
 
         const pairMatches = [...body.matchAll(/([^(),;\s][^(),;]{0,30}?)\s*\(([^)]+)\)/g)];
         if (!pairMatches.length) {
@@ -1019,7 +1144,11 @@
             return { hasPairs: false, line: body };
         }
 
+        let leftover = '';
+        let cursor = 0;
         for (const m of pairMatches) {
+            leftover += `${body.slice(cursor, m.index)},`;
+            cursor = m.index + m[0].length;
             const rawName = cleanText(m[1]).replace(/[,;]+$/, '');
             const status = cleanText(m[2]);
             const canonical = STANDARD_PMH_CANONICAL[rawName.toLowerCase()];
@@ -1030,13 +1159,29 @@
                 if (!extraMap.has(key)) extraMap.set(key, `${rawName}(${status})`);
             }
         }
+        leftover += body.slice(cursor);
 
         const ordered = [];
+        const seenLower = new Set();
+        const pushUnique = (val) => {
+            const v = cleanText(val);
+            if (!v) return;
+            const k = v.toLowerCase();
+            if (seenLower.has(k)) return;
+            seenLower.add(k);
+            ordered.push(v);
+        };
         for (const key of STANDARD_PMH_ORDER) {
-            if (stdMap.has(key)) ordered.push(stdMap.get(key));
+            if (stdMap.has(key)) pushUnique(stdMap.get(key));
         }
-        for (const val of extraMap.values()) ordered.push(val);
-        return { hasPairs: true, line: ordered.join(', ') };
+        for (const val of extraMap.values()) pushUnique(val);
+        for (const seg of leftover.split(/[,;、]+/)) {
+            const trimmed = cleanText(seg).replace(/^[,;、\s]+|[,;、\s]+$/g, '');
+            if (trimmed && !/^[-—/]+$/.test(trimmed)) {
+                pushUnique(trimmed);
+            }
+        }
+        return { hasPairs: true, line: ordered.join(', ') || body };
     }
 
     function parsePastHistoryFromTexts(textSources = [], briefAllergies = { note: '', items: [] }, mergedOps = []) {
@@ -1334,10 +1479,174 @@
                 if (d.source !== 'OPD') continue;
                 const entry = (d.entries || []).find((e) => e.date === visit.date);
                 if (!entry) continue;
-                pushMed(d.name, d.route, entry.freq);
+                const route = entry.route !== undefined ? entry.route : d.route;
+                pushMed(d.name, route, entry.freq);
             }
         }
         return formatted;
+    }
+
+    function cleanMedDisplayName(rawName) {
+        const form = detectMedDosageForm(rawName);
+        const strengths = extractStrengthTokens(rawName);
+        let name = cleanText(rawName)
+            .replace(/^(?:自費\s*)?眼(?:\s*\d+(?:\.\d+)?%\s*|\s+)/, '')
+            .replace(/["'「」][^"'「」]*["'」]/g, ' ')
+            .replace(/\([^)]*\)/g, ' ')
+            .replace(/\b\d+(?:\.\d+)?\s*(?:ml|g|gm)\s*\/\s*(?:btl|bot|bottle|tube|vial|pk|pkg|pcs)\b/gi, ' ')
+            .replace(/\b\d+(?:\.\d+)?\s*ml\b/gi, ' ')
+            .replace(/\b(?:ophthalmic|oph\.?)\s*(?:suspension|susp\.?|solution|soln\.?|sol\.?|ointment|oint\.?|gel|emulsion|drops?|lotions?|lotion)\b/gi, ' ')
+            .replace(/\b(?:eye)\s*(?:drops?|drop|ointment|oint\.?|gel|lotions?|lotion)\b/gi, ' ')
+            .replace(/(?:眼藥水|眼藥膏|點眼液|眼用凝膠|眼用液劑|眼用軟膏|眼用)/g, ' ')
+            .replace(/\d+(?:\.\d+)?\s*%/g, ' ')
+            .replace(/\b\d+(?:\.\d+)?\s*(?:mg\s*\/\s*\d*\s*ml|mg|mcg|iu\s*\/\s*\d*\s*ml)\b/gi, ' ')
+            .replace(/^[-,;/:\s]+|[-,;/:\s]+$/g, '');
+        name = cleanText(name).replace(/\b([A-Z]{4,})\b/g, (w) => w[0] + w.slice(1).toLowerCase());
+        if (!name) name = cleanText(rawName);
+        return {
+            baseName: name,
+            form,
+            strength: strengths[0] || '',
+        };
+    }
+
+    function normalizeMedDoseForDisplay(rawDose, form) {
+        if (form === 'ointment' || form === 'gel') return '';
+        const d = cleanText(rawDose || '');
+        if (!d) return '1gtt';
+        const gttMatch = d.match(/^(\d+(?:\.\d+)?)\s*(?:gtt|drops?|滴)$/i);
+        if (gttMatch) return `${gttMatch[1]}gtt`;
+        if (/^(?:apply|btl|bot|tube|vial)$/i.test(d)) return '1gtt';
+        return d;
+    }
+
+    function formatOphMedItem(record, includeStrength = false) {
+        const { baseName, form, strength } = cleanMedDisplayName(record?.rawName || record?.name || '');
+        if (!baseName) return '';
+        const namePart = (includeStrength && strength) ? `${baseName} ${strength}` : baseName;
+        const freq = cleanText(record?.freq || '').toUpperCase();
+        if (form === 'ointment') {
+            return [namePart, 'ointment', freq].filter(Boolean).join(' ');
+        }
+        if (form === 'gel') {
+            return [namePart, 'gel', freq].filter(Boolean).join(' ');
+        }
+        const dose = normalizeMedDoseForDisplay(record?.dose, form);
+        return [namePart, dose, freq].filter(Boolean).join(' ');
+    }
+
+    function joinNaturalList(items) {
+        if (!items || !items.length) return '';
+        if (items.length === 1) return items[0];
+        if (items.length === 2) return `${items[0]} and ${items[1]}`;
+        return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+    }
+
+    function collectEmrOphMedRecords(eyeDrops = []) {
+        const out = [];
+        for (const med of eyeDrops || []) {
+            if (!med || !med.name) continue;
+            const facility = med.source === 'ER' ? 'NTUH ER' : 'NTUH OPD';
+            const entries = Array.isArray(med.entries) ? med.entries : [];
+            entries.forEach((entry, idx) => {
+                if (!entry || !entry.date) return;
+                const rawEye = entry.route !== undefined ? entry.route : (idx === 0 ? (med.route || '') : '');
+                const eye = cleanText(rawEye).toUpperCase();
+                out.push({
+                    date: normalizeDateStr(entry.date) || entry.date,
+                    facility,
+                    eye: /^(?:OD|OS|OU)$/.test(eye) ? eye : '',
+                    rawName: med.name,
+                    dose: entry.dose || '',
+                    freq: entry.freq || '',
+                    source: med.source || 'OPD',
+                });
+            });
+        }
+        return out;
+    }
+
+    function collectNhiOphMedRecords(nhiMedNote) {
+        const text = nhiMedNote && nhiMedNote.text ? nhiMedNote.text : '';
+        if (!text) return [];
+        const parsed = parseNhiMedNoteText(text);
+        const out = [];
+        for (const item of parsed) {
+            if (!item || !item.date || !item.name) continue;
+            if (!isOphMedication(item.name, '')) continue;
+            const eye = cleanText(item.eye || '').toUpperCase();
+            out.push({
+                date: item.date,
+                facility: item.facility || '外院',
+                eye: /^(?:OD|OS|OU)$/.test(eye) ? eye : '',
+                rawName: item.name,
+                dose: '',
+                freq: item.freq || '',
+                source: 'NHI',
+            });
+        }
+        return out;
+    }
+
+    const EYE_SORT_ORDER = { OD: 0, OS: 1, OU: 2, '': 3 };
+
+    function formatOphMedScheduleLines(records = []) {
+        if (!records || !records.length) return [];
+        const strengthsByBase = new Map();
+        for (const rec of records) {
+            const { baseName, strength } = cleanMedDisplayName(rec?.rawName || rec?.name || '');
+            if (!baseName || !strength) continue;
+            const key = baseName.toLowerCase();
+            if (!strengthsByBase.has(key)) strengthsByBase.set(key, new Set());
+            strengthsByBase.get(key).add(strength);
+        }
+        const collidingBases = new Set();
+        for (const [key, set] of strengthsByBase.entries()) {
+            if (set.size > 1) collidingBases.add(key);
+        }
+
+        const groups = new Map();
+        for (const rec of records) {
+            const date = normalizeDateStr(rec?.date || '') || cleanText(rec?.date || '');
+            const facility = cleanText(rec?.facility || '');
+            const eye = cleanText(rec?.eye || '').toUpperCase();
+            const normalizedEye = /^(?:OD|OS|OU)$/.test(eye) ? eye : '';
+            if (!date || !facility) continue;
+
+            const { baseName } = cleanMedDisplayName(rec?.rawName || rec?.name || '');
+            const includeStrength = Boolean(baseName && collidingBases.has(baseName.toLowerCase()));
+            const formattedItem = formatOphMedItem(rec, includeStrength);
+            if (!formattedItem) continue;
+
+            const groupKey = `${date}|${facility}|${normalizedEye}`;
+            if (!groups.has(groupKey)) {
+                groups.set(groupKey, {
+                    date,
+                    facility,
+                    eye: normalizedEye,
+                    items: [],
+                    seenItems: new Set(),
+                });
+            }
+            const group = groups.get(groupKey);
+            const itemKey = formattedItem.toLowerCase();
+            if (!group.seenItems.has(itemKey)) {
+                group.seenItems.add(itemKey);
+                group.items.push(formattedItem);
+            }
+        }
+
+        const sortedGroups = [...groups.values()].sort((a, b) => (
+            b.date.localeCompare(a.date)
+            || a.facility.localeCompare(b.facility)
+            || (EYE_SORT_ORDER[a.eye] ?? 9) - (EYE_SORT_ORDER[b.eye] ?? 9)
+        ));
+
+        return sortedGroups.map((g) => (
+            g.eye
+                ? `${g.date}: ${g.eye} treated at ${g.facility} with ${joinNaturalList(g.items)}`
+                : `${g.date}: treated at ${g.facility} with ${joinNaturalList(g.items)}`
+        ));
     }
 
     function appendTrailingSummarySections(lines, model, isFull) {
@@ -1356,15 +1665,15 @@
             lines.push(...formatLocalFindingsLines(lfLatest, true));
         }
 
-        const drops = model.eyeDrops || [];
-        if (drops.length) {
-            const dTxt = drops.slice(0, isFull ? 8 : 5).map((d) => {
-                const latest = d.entries[0];
-                const meta = latest ? ` (${latest.date}, ${[latest.dose, latest.freq, latest.days].filter(Boolean).join(' ')})` : '';
-                const route = d.route ? ` [${d.route}]` : '';
-                return `${d.name}${route}${meta}`;
-            }).join('; ');
-            lines.push(`Eye Drops: ${dTxt}`);
+        const medLines = (model.allOphMedLines && model.allOphMedLines.length)
+            ? model.allOphMedLines
+            : formatOphMedScheduleLines([
+                ...collectEmrOphMedRecords(model.eyeDrops),
+                ...collectNhiOphMedRecords(model.progressNote?.nhiMedNote),
+            ]);
+        if (medLines.length) {
+            lines.push('Eye Drops:');
+            lines.push(...medLines.slice(0, isFull ? 10 : 6));
         } else {
             lines.push('Eye Drops: None');
         }
@@ -1686,7 +1995,32 @@
             textSources.push({ date: '', priority: 6, sourceLabel: '護理過去病史', sourceDetail: '', text: model.nursingHistoryText, onlyPastHx: true });
         }
 
-        model.mergedOps = mergeAndDedupeOps(model.ophSurgeries, extraOpMentions);
+        const ophExtraMentions = [];
+        const unclassifiedSpMentions = [];
+        for (const m of extraOpMentions) {
+            if (m && m.isOph) ophExtraMentions.push(m);
+            else if (m) unclassifiedSpMentions.push(m);
+        }
+
+        model.mergedOps = mergeAndDedupeOps(model.ophSurgeries, ophExtraMentions);
+        const seenUnclassified = new Set();
+        model.unclassifiedSpOps = [];
+        for (const u of unclassifiedSpMentions) {
+            const key = `${u.exactDate || ''}|${cleanText(u.procedure || '').toLowerCase()}`;
+            if (seenUnclassified.has(key)) continue;
+            seenUnclassified.add(key);
+            model.unclassifiedSpOps.push(u);
+        }
+
+        model.nhiOphMedRecords = collectNhiOphMedRecords(model.progressNote?.nhiMedNote);
+        model.nhiOphMedLines = formatOphMedScheduleLines(model.nhiOphMedRecords);
+        model.emrOphMedRecords = collectEmrOphMedRecords(model.eyeDrops);
+        model.emrOphMedLines = formatOphMedScheduleLines(model.emrOphMedRecords);
+        model.allOphMedLines = formatOphMedScheduleLines([
+            ...model.emrOphMedRecords,
+            ...model.nhiOphMedRecords,
+        ]);
+
         model.pastHistory = parsePastHistoryFromTexts(
             textSources.filter((s) => !s.onlyFindings),
             model.allergies,
@@ -1927,11 +2261,23 @@
             iop = merged.iop;
         }
 
+        const admissionsWithDischarge = (treeData.admissions || []).map((adm) => {
+            const briefMatch = (briefData.admissions || []).find((b) => OPH_DEPT_RE.test(b.dept) && b.admitDate === adm.date);
+            const dischMatch = parsedDischarges.find((d) => (
+                (adm.accountIdse && d.accountIdse && adm.accountIdse === d.accountIdse)
+                || (d.date && adm.date && d.date === adm.date)
+            ));
+            return {
+                ...adm,
+                dischargeDate: adm.dischargeDate || briefMatch?.dischargeDate || dischMatch?.dischargeDate || '',
+            };
+        });
+
         const { ophSurgeries, otherSurgeries } = classifySurgeries(
             treeData.surgeries,
             briefData.surgeries,
             treeData.opdVisits,
-            treeData.admissions
+            admissionsWithDischarge
         );
         const { admissions, olderAdmissions } = enrichAdmissions(
             treeData.admissions,
@@ -2003,6 +2349,12 @@
         LOCAL_FINDING_STRUCT_STOP_RE,
         isLocalFindingStopLine,
         isOphMedication,
+        isOphOpProcedure,
+        normalizeMedMatchKey,
+        formatOphMedItem,
+        collectEmrOphMedRecords,
+        collectNhiOphMedRecords,
+        formatOphMedScheduleLines,
         parseOphEmrTreeHtml,
         parseOphFirstClinicsHtml,
         parseOphBriefMedicalRecordHtml,
