@@ -112,37 +112,38 @@
 ### 單檔清單（CI 自動同步）
 
 <!-- DEVTOOLS-SYNC:START -->
-> 以下內容由 CI 依 `scripts/devtools-snippets/manifest.json` 自動產生（共 27 支、合計約 1528.4 KB），請勿手動編輯本區塊。
+> 以下內容由 CI 依 `scripts/devtools-snippets/manifest.json` 自動產生（共 28 支、合計約 4941.5 KB），請勿手動編輯本區塊。
 
 | 單檔 | 大小 | 跨來源限制 |
 |---|---|---|
-| [`NTUH-diagcertificate-filler-oph.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/NTUH-diagcertificate-filler-oph.devtools.js) | 93.8 KB | — |
-| [`NTUH-diagcertificate-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/NTUH-diagcertificate-filler.devtools.js) | 120 KB | ⚠ github.com, raw.githubusercontent.com |
-| [`admission-note-filler-oph.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/admission-note-filler-oph.devtools.js) | 99.4 KB | — |
-| [`admission-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/admission-note-filler.devtools.js) | 19.5 KB | — |
-| [`autoext.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/autoext.devtools.js) | 19.6 KB | — |
-| [`chart-medication.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/chart-medication.devtools.js) | 23.5 KB | — |
-| [`check-pending-confirmation.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/check-pending-confirmation.devtools.js) | 21 KB | — |
-| [`discharge-note-filler-oph.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/discharge-note-filler-oph.devtools.js) | 91.9 KB | — |
-| [`discharge-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/discharge-note-filler.devtools.js) | 19.2 KB | — |
-| [`lab-summary.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/lab-summary.devtools.js) | 116.5 KB | — |
-| [`login-helper.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/login-helper.devtools.js) | 28 KB | — |
-| [`login-ocr.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/login-ocr.devtools.js) | 28 KB | — |
-| [`morning-briefing.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/morning-briefing.devtools.js) | 68.5 KB | — |
-| [`notify-record-tab.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/notify-record-tab.devtools.js) | 5.3 KB | — |
-| [`op-automation.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/op-automation.devtools.js) | 68.5 KB | — |
-| [`pacs-downloader.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/pacs-downloader.devtools.js) | 52.8 KB | ⚠ * |
-| [`patient-sync-disable.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/patient-sync-disable.devtools.js) | 5.2 KB | — |
-| [`prescription-viewer.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/prescription-viewer.devtools.js) | 15.7 KB | — |
-| [`procedure-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/procedure-note-filler.devtools.js) | 120.7 KB | — |
-| [`progress-note-data-helper.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/progress-note-data-helper.devtools.js) | 71 KB | — |
-| [`progress-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/progress-note-filler.devtools.js) | 142.2 KB | — |
-| [`rehab-forms.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/rehab-forms.devtools.js) | 30.2 KB | ⚠ eformaw.ntuh.gov.tw |
-| [`rounds-sheet.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/rounds-sheet.devtools.js) | 119.6 KB | — |
-| [`today-consultation-query.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/today-consultation-query.devtools.js) | 14.3 KB | — |
-| [`uro-performance.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/uro-performance.devtools.js) | 39.7 KB | — |
-| [`weekend-progress.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/weekend-progress.devtools.js) | 73.1 KB | ⚠ ehisaw.ntuh.gov.tw |
-| [`zero-performance.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/zero-performance.devtools.js) | 21.2 KB | — |
+| [`admission-note-filler-oph.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/admission-note-filler-oph.devtools.js) | 101.7 KB | — |
+| [`admission-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/admission-note-filler.devtools.js) | 21.7 KB | — |
+| [`autoext.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/autoext.devtools.js) | 21.8 KB | — |
+| [`chart-medication.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/chart-medication.devtools.js) | 25.8 KB | — |
+| [`check-pending-confirmation.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/check-pending-confirmation.devtools.js) | 23.3 KB | — |
+| [`consult-oph.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/consult-oph.devtools.js) | 1697 KB | — |
+| [`discharge-note-filler-oph.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/discharge-note-filler-oph.devtools.js) | 115.3 KB | — |
+| [`discharge-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/discharge-note-filler.devtools.js) | 21.5 KB | — |
+| [`lab-summary.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/lab-summary.devtools.js) | 118.8 KB | — |
+| [`login-helper.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/login-helper.devtools.js) | 30.3 KB | — |
+| [`login-ocr.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/login-ocr.devtools.js) | 30.3 KB | — |
+| [`morning-briefing.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/morning-briefing.devtools.js) | 121.3 KB | — |
+| [`notify-record-tab.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/notify-record-tab.devtools.js) | 7.6 KB | — |
+| [`NTUH-diagcertificate-filler-oph.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/NTUH-diagcertificate-filler-oph.devtools.js) | 116.9 KB | — |
+| [`NTUH-diagcertificate-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/NTUH-diagcertificate-filler.devtools.js) | 1517.9 KB | ⚠ github.com, raw.githubusercontent.com |
+| [`op-automation.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/op-automation.devtools.js) | 70.7 KB | — |
+| [`pacs-downloader.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/pacs-downloader.devtools.js) | 55.1 KB | ⚠ * |
+| [`patient-sync-disable.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/patient-sync-disable.devtools.js) | 7.4 KB | — |
+| [`prescription-viewer.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/prescription-viewer.devtools.js) | 18.3 KB | — |
+| [`procedure-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/procedure-note-filler.devtools.js) | 123 KB | — |
+| [`progress-note-data-helper.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/progress-note-data-helper.devtools.js) | 99.4 KB | — |
+| [`progress-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/progress-note-filler.devtools.js) | 197 KB | — |
+| [`rehab-forms.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/rehab-forms.devtools.js) | 32.4 KB | ⚠ eformaw.ntuh.gov.tw |
+| [`rounds-sheet.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/rounds-sheet.devtools.js) | 199.2 KB | — |
+| [`today-consultation-query.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/today-consultation-query.devtools.js) | 16.6 KB | — |
+| [`uro-performance.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/uro-performance.devtools.js) | 42 KB | — |
+| [`weekend-progress.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/weekend-progress.devtools.js) | 85.7 KB | ⚠ ehisaw.ntuh.gov.tw |
+| [`zero-performance.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/zero-performance.devtools.js) | 23.5 KB | — |
 
 **在 DevTools 模式下會失去跨來源功能的腳本（4 支）**：
 
