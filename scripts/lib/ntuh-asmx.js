@@ -16,13 +16,21 @@
 //       加 ?v=2 之類的版本號強制重抓。
 // ==============================================================
 
-(function () {
+/* global module */
+(function (root) {
     'use strict';
 
     // 已經載入過就不要重複覆蓋（多支 script 同時 @require 時會發生）
-    if (window.NTUHAsmx) return;
+    if (typeof module === 'undefined' && root.NTUHAsmx) return;
 
-    const VERSION = '1.0.0';
+    const VERSION = '1.1.0';
+
+    // HIS 的 date.js 會覆寫 Date.now（回傳 Date 物件），取毫秒一律用 new Date().getTime()
+    const nowMs = () => new Date().getTime();
+
+    function isLoginRedirect(url) {
+        return /\/Login\.aspx/i.test(String(url || ''));
+    }
 
     const config = {
         maxConcurrent: 3,      // 同時最多幾個請求在飛
@@ -99,7 +107,7 @@
 
         // (a) 結果快取還新鮮 → 直接給
         const cached = resultCache.get(key);
-        if (cached && Date.now() - cached.at < cached.ttl) {
+        if (cached && nowMs() - cached.at < cached.ttl) {
             return Promise.resolve(cached.value);
         }
 
@@ -117,11 +125,15 @@
                     headers: {
                         'Content-Type': 'application/json; charset=utf-8',
                         'X-Requested-With': 'XMLHttpRequest',
+                        ...(opts.headers || {}),
                     },
                     body: JSON.stringify(body),
                     credentials: config.credentials,
                     signal: controller.signal,
                 });
+                if (isLoginRedirect(res.url)) {
+                    throw new Error('登入或 SESSION 已逾時，請重新整理或登入');
+                }
                 if (!res.ok) throw new Error(`HTTP ${res.status} — ${url}`);
                 return unwrap(await res.json());
             } finally {
@@ -129,7 +141,7 @@
             }
         })
             .then((value) => {
-                if (cacheMs > 0) resultCache.set(key, { value, at: Date.now(), ttl: cacheMs });
+                if (cacheMs > 0) resultCache.set(key, { value, at: nowMs(), ttl: cacheMs });
                 return value;
             })
             .finally(() => {
@@ -211,9 +223,11 @@
 
     // ═══════════════════════════════════════════════════════════
 
-    window.NTUHAsmx = {
+    const api = {
         VERSION,
         config,
+        nowMs,
+        isLoginRedirect,
         call,
         unwrap,
         outerData,
@@ -222,4 +236,7 @@
         serviceUrl,
         clearCache,
     };
-})();
+
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+    else if (!root.NTUHAsmx) root.NTUHAsmx = api;
+}(typeof window !== 'undefined' ? window : globalThis));
