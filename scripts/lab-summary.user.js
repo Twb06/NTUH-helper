@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         NTUH 檢驗整理
 // @namespace    https://github.com/Twb06/NTUH-helper
-// @version      0.7.3
-// @description  在檢驗報告頁 (MedicalReportContent.aspx) 自動讀取 DOM，整理成「趨勢」段落或「對齊表格」兩種呈現，可於結果框標題列切換並記住選擇（支援清單版與綠單趨勢版）。依檢體種類分流，血液/尿液/糞便/腹水/血氣各自成組，項目名一律用縮寫
+// @version      0.8.0
+// @description  在檢驗報告頁 (MedicalReportContent.aspx) 自動讀取 DOM，整理成「趨勢」段落或「對齊表格」兩種呈現，可於結果框標題列切換並記住選擇（支援清單版與綠單趨勢版）。依檢體種類分流，血液/尿液/糞便/腹水/血氣各自成組，項目名一律用縮寫。表格呈現：Renal 與電解質合成 Renal & e-、不列 eGFR、AMY/Lip 歸 Pancreas、藥物濃度歸 Drug，培養與 PCR panel 改列在 [Pathogen]（<MM/DD> 名稱: 結果）
 // @match        *://*.ntuh.gov.tw/WebApplication/ElectronicMedicalReportViewer/MedicalReportContent.aspx*
 // @match        *://*.ntuh.gov.tw/WebApplication/ElectronicMedicalReportViewer/MobileReportPage.aspx*
 // @updateURL    https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/lab-summary.user.js
@@ -152,6 +152,28 @@
         ['Thyroid', THYROID, []],
         ['Serology', SEROLOGY, []],
     ];
+
+    // ---- 表格呈現專用的分組（趨勢與判讀不受影響） ----
+    // Renal 與 Electrolytes 合成一張「Renal & e-」；eGFR 不列（看 CRE 就好）；
+    // AMY／Lip 自成 Pancreas；藥物濃度自成 Drug，排在 Others 前面。
+    const TABLE_BLOOD_GROUPS = BLOOD_GROUPS.flatMap(([title, keys, ext]) => {
+        if (title === 'Renal') return [['Renal & e-', [...RENAL, ...ELECTROLYTES], ext]];
+        if (title === 'Electrolytes') return [];
+        return [[title, keys, ext]];
+    });
+    const TABLE_DROP = new Set(['eGFR']);
+    const PANCREAS = ['AMY', 'Lip'];
+    const DRUG_RE = /tacrolimus|FK-?506|sirolimus|rapamycin|everolimus|certican|cyclosporin|ciclosporin|vancomycin|digoxin|amikacin|gentamicin|teicoplanin|voriconazole|phenytoin|valpro|carbamazepine|phenobarb|theophylline|lithium|methotrexate/i;
+    // 檢驗報告把 Multiplex PCR panel 的各個目標、抹片染色排成一般項目；表格呈現把它們移出 Lab 表格，
+    // 每個採檢日整理成病原那段的一行（有驗出的列出來，全陰性寫 -）
+    const PANEL_COL_RE = /^(?:Staphylococcus aureus|Streptococcus (?:pneumoniae|pyogenes|agalactiae)|Haemophilus influenzae|Moraxella catarrhalis|Klebsiella (?:pneumoniae(?: group)?|aerogenes|oxytoca)|Pseudomonas aeruginosa|Serratia marcescens|E\. ?coli|Escherichia coli|Acinetobacter calcoaceticus-baumannii complex|Entero?bacter cloacae complex|Proteus spp\.?|Mycoplasma pneumoniae|Legionella pne\w+|Chlamydia pneumoniae|Bordetella \w+|Influenzae? [AB]\b.*|Coronavirus.*|Respiratory Syncytial virus|Parainfluenzae? Virus.*|Adenovirus|Human Rhinovirus\/Enterovirus|Human Metapneumovirus|MERS.*)$/i;
+    const PANEL_BACT_RE = /Staphylococcus|Streptococcus|Haemophilus|Moraxella|Klebsiella|Pseudomonas|Serratia|coli|Acinetobacter|bacter cloacae|Proteus|Legionella/i;
+    const STAIN_COL_RE = /^(?:AF Stain|Acid fast stain|Gram'?s? stain|KOH|India ink)/i;
+    // HIS 也會寫成 calcoacceticus（多一個 c）；連字號／空白、單號後面的 #1 都不影響
+    const isPanelCol = (c) => PANEL_COL_RE.test(String(c).trim())
+        || /^Acinetobacter(?:\s+(?:(?:calcoaceticus|calcoacceticus)[-–\s]+)?baumannii)?(?:\s+complex)?(?:\s*#\d+)?$/i.test(String(c).trim());
+    const isStainCol = (c) => STAIN_COL_RE.test(String(c).trim());
+    const PANEL_NEG_RE = /^(?:neg|negative|not detected|undetected|-)$/i;
 
     const ATTACH = { WBC: 'Seg', Hb: 'MCV', CRE: 'eGFR' };
     const ATTACHED = new Set(['Seg', 'MCV', 'eGFR']);
@@ -932,7 +954,13 @@
             return buildInterpretView(dates, trendData, urineData, urineDates, gasData, gasDates, gasKind);
         }
 
-        let result = formatTrend(dates, trendData, Object.keys(specialGroups).length ? specialGroups : null, view);
+        const sg = Object.keys(specialGroups).length ? specialGroups : null;
+        // 表格呈現：培養與病原由 formatTrend 一起輸出成 [Pathogen] 段
+        if (view === VIEW_TABLE) {
+            const lines = cultureItems.flatMap(s => s.split('\n'));
+            return formatTrend(dates, trendData, sg, view, lines);
+        }
+        let result = formatTrend(dates, trendData, sg, view);
         if (cultureItems.length) {
             const sectionSep = getOutputPref() === OUTPUT_SPACIOUS ? '\n\n' : '\n';
             result = (result || '') + (result ? sectionSep : '') + '#. Culture:\n' + cultureItems.join('\n');
@@ -1185,11 +1213,15 @@
     //   VIEW_TREND → 單行段落（原作者格式）
     // 分組清單與 #. 前綴都只寫一次。先前前綴由各群組自帶時，上游新加的 CSF
     // 分組就漏掉了前綴，集中處理可避免再發生。
-    function formatTrend(dates, data, specialGroups, view) {
+    // cultures：清單版讀到的培養／病原（「[MM/DD] 名稱: 結果」）。表格呈現由這裡輸出成 [Pathogen] 段；
+    // 趨勢呈現不傳，維持呼叫端自己接的「#. Culture:」。
+    function formatTrend(dates, data, specialGroups, view, cultures) {
         const isTable = view !== VIEW_TREND;
         const spacious = getOutputPref() === OUTPUT_SPACIOUS;
         const headingSep = spacious ? ':\n' : ': ';
         const sectionSep = spacious ? '\n\n' : '\n';
+        // 表格呈現：Multiplex PCR 目標與抹片染色先從資料裡拿出來，變成病原的行
+        const pathogenLines = isTable ? takePathogenCols(dates, data) : [];
 
         function isAbnormal(nm, vals) {
             const range = HEMO_EXT_RANGE[nm];
@@ -1257,6 +1289,7 @@
             const cols = colKeys.filter(nm => {
                 const v = dd2[nm];
                 if (!v) return false;
+                if (TABLE_DROP.has(nm)) return false;
                 if (!activeIdx.some(i => v[i])) return false;
                 // Eos./Baso./Band/Lym./Mono. 全在正常範圍就不列
                 if (HEMO_EXT_RANGE[nm] && !isAbnormal(nm, activeIdx.map(i => v[i]))) return false;
@@ -1298,7 +1331,7 @@
         const push = (g) => { if (g) groups.push(g); };
 
         // Hemogram 只放追感染/貧血會一起看的那幾項，其餘 DC 自成一段
-        for (const [title, keys, ext] of BLOOD_GROUPS) push(buildGroup(title, keys, ext));
+        for (const [title, keys, ext] of (isTable ? TABLE_BLOOD_GROUPS : BLOOD_GROUPS)) push(buildGroup(title, keys, ext));
 
         // 沒被任何一組收走的項目一律進 Others。舊版是比對 ALL_KNOWN 清單，
         // 「在 ALL_KNOWN 裡但不屬於任何分組」的項目（例如血氣的 PCO2/HCO3
@@ -1308,7 +1341,14 @@
             for (const k of [...keys, ...ext]) claimed.add(k);
         }
         const leftover = Object.keys(data).filter(k => !claimed.has(k));
-        push(buildGroup('Others', OTHERS, leftover));
+        if (isTable) {
+            push(buildGroup('Pancreas', PANCREAS, []));
+            const drugs = leftover.filter(k => DRUG_RE.test(k));
+            push(buildGroup('Drug', drugs, []));
+            push(buildGroup('Others', OTHERS.filter(k => !PANCREAS.includes(k)), leftover.filter(k => !drugs.includes(k))));
+        } else {
+            push(buildGroup('Others', OTHERS, leftover));
+        }
 
         if (specialGroups) {
             for (const [sgName, sgData] of Object.entries(specialGroups)) {
@@ -1332,10 +1372,53 @@
             }
         }
 
-        if (!groups.length) return null;
-
         // #. 前綴集中在這裡加，兩種模式都吃得到
-        return groups.map(g => '#. ' + g).join(sectionSep);
+        const labText = groups.map(g => '#. ' + g).join(sectionSep);
+        const pathogen = isTable ? pathogenSection([...(cultures || []), ...pathogenLines]) : '';
+        if (!labText && !pathogen) return null;
+        return [labText, pathogen].filter(Boolean).join(sectionSep);
+    }
+
+    // 表格呈現的病原段：一筆一行「<MM/DD> 名稱: 結果」，依日期排序。
+    // 日期用角括號，方括號留給 [Lab]、[Pathogen] 這類段落標題。
+    function pathogenSection(lines) {
+        const rows = lines.map((l, i) => {
+            const m = String(l).match(/^\[(\d{1,2})\/(\d{1,2})\]\s*(.*)$/);
+            let body = m ? m[3] : String(l);
+            body = body.replace(/^Spu\/C\b/, 'Sp/C')
+                .replace(/^(.+? PCR) ([+-])$/, '$1: $2');   // PCR_MAP 那幾項原本寫「COVID PCR +」
+            const md = m ? ('0' + m[1]).slice(-2) + '/' + ('0' + m[2]).slice(-2) : '';
+            return { order: m ? +m[1] * 100 + +m[2] : 9999, i, text: (md ? '<' + md + '> ' : '') + body };
+        });
+        if (!rows.length) return '';
+        rows.sort((a, b) => a.order - b.order || a.i - b.i);
+        return '[Pathogen]\n' + rows.map(r => r.text).join('\n');
+    }
+
+    // 把 Multiplex PCR 目標與抹片染色的欄位從 data 拿掉，回傳「[MM/DD] 名稱: 結果」的行
+    function takePathogenCols(dates, data) {
+        const panel = Object.keys(data).filter(isPanelCol);
+        const stain = Object.keys(data).filter(isStainCol);
+        if (!panel.length && !stain.length) return [];
+        const has = (k, i) => data[k][i] && data[k][i] !== EMPTY;
+        const out = [];
+        (dates || []).forEach((d, i) => {
+            const day = dayPart(d);
+            const pv = panel.filter(k => has(k, i));
+            if (pv.length) {
+                const hit = pv.filter(k => !PANEL_NEG_RE.test(String(data[k][i]).trim()))
+                    .map(k => (k.trim() + ' ' + String(data[k][i]).replace(/^Detected\s*/i, '').replace(/^Bin\s*/i, '').trim()).trim());
+                const label = pv.some(k => PANEL_BACT_RE.test(k)) ? 'Pneumonia PCR' : 'Multiplex PCR';
+                out.push('[' + day + '] ' + label + ': ' + (hit.join('; ') || '-'));
+            }
+            for (const k of stain) {
+                if (!has(k, i)) continue;
+                const label = /AF|acid/i.test(k) ? 'AFS' : k.replace(/\s*#\d+\s*$/, '').trim();
+                out.push('[' + day + '] ' + label + ': ' + String(data[k][i]).trim());
+            }
+        });
+        for (const k of [...panel, ...stain]) delete data[k];
+        return out;
     }
 
     // ====== 橫式版 DOM 讀取 ======
