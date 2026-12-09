@@ -280,6 +280,57 @@ const ops = [
     assert.equal(context.added[0].date, '2026/09/10');
     assert.equal(context.added[1].date, '2026/09/12');
     assert.equal(elements.get('ntuh-diag-run').disabled, false);
+    const pendingRow = emgRow('2026/10/01 08:00', '', '返家');
+    const statusSelector = '#NTUHWeb1_gvwStatusHistory tr.tableText, #NTUHWeb1_gvwStatusHistory tr.tableText2';
+    const oldStatus = {
+        className: 'tableText',
+        querySelector: selector => span(selector.includes('lbnDiagnosisCode') ? '核准離部' : '2026/09/20 14:45')
+    };
+    const approvedStatus = {
+        className: 'tableText',
+        querySelector: selector => span(selector.includes('lbnDiagnosisCode') ? '核准離部' : '2026/10/01 12:30')
+    };
+    let statusRows = [oldStatus];
+    let nextStatus = approvedStatus;
+    let detailClicks = 0;
+    const readPendingField = pendingRow.querySelector;
+    pendingRow.querySelector = selector => selector.includes('lblEmgAccountID') ? {
+        click() {
+            detailClicks += 1;
+            queueMicrotask(() => {
+                statusRows = [{ ...nextStatus }];
+                readinessObservers.at(-1).callback();
+            });
+        }
+    } : readPendingField(selector);
+    documentMock.querySelectorAll = selector => selector === statusSelector ? statusRows : [];
+    documentMock.querySelector = selector => selector === '#NTUHWeb1_gvwStatusHistory tr.tableText' ? statusRows[0] : null;
+    table.querySelectorAll = () => [pendingRow];
+    elements.set('ntuh-diag-emg-leave-note', { hidden: true });
+    context.api.setMocks({ fetchInpatData: () => ({ inpatStartDate: '', timeline: [] }), fetchOpDataList: () => [] });
+    await context.api.autoDetectRecords();
+    assert.equal(detailClicks, 1, 'Open 查 for the ED encounter with no discharge time');
+    assert.equal(elements.get('ntuh-diag-emg-leave').value, '2026/10/01 12:30');
+    assert.equal(elements.get('ntuh-diag-emg-leave-note').hidden, false);
+    nextStatus = { className: 'tableText', querySelector: () => span('來診') };
+    await context.api.autoDetectRecords();
+    assert.equal(elements.get('ntuh-diag-emg-leave').value, '');
+    assert.equal(elements.get('ntuh-diag-emg-leave-note').hidden, true);
+    elements.set('ntuh-diag-discharge', { value: '' });
+    elements.set('NTUHWeb1_InstructionSetItem', { value: '', dispatchEvent: () => {} });
+    elements.set('NTUHWeb1_tbxEndDate', { value: '2026/10/01' });
+    context.api.setMocks({ sleep: async () => {} });
+    await context.api.runDiagFiller();
+    assert.match(elements.get('NTUHWeb1_InstructionSetItem').value, /08時00分至本院急診/);
+    assert.doesNotMatch(elements.get('NTUHWeb1_InstructionSetItem').value, /離院/);
+    assert.equal(elements.get('NTUHWeb1_tbxEndDate').value, '');
+    table.querySelectorAll = () => emgRows;
+    await context.api.autoDetectRecords();
+    assert.equal(detailClicks, 3, 'An actual ED discharge time does not require opening 查');
+    assert.equal(elements.get('ntuh-diag-emg-leave').value, '2026/10/01 12:00');
+    assert.equal(elements.get('ntuh-diag-emg-leave-note').hidden, true);
+    documentMock.querySelectorAll = () => [];
+    documentMock.querySelector = () => null;
     let saveClicks = 0;
     elements.set('NTUHWeb1_btnSaveTemp', { click: () => { saveClicks += 1; } });
     elements.set('ntuh-diag-discharge', { value: '2026/09/12' });

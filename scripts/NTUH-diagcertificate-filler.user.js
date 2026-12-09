@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NTUH DiagCertificate Filler
 // @namespace    http://tampermonkey.net/
-// @version      2.6.1
+// @version      2.6.2
 // @description  點擊 FAB 後自動擷取診斷書資料；背景解析手術同意書 PDF，依手術流水號配對並優先同主治醫師，確認後填入囑言。支援自費項目與常用字串。
 // @author       YT / Twb06 / WeiJyun9008
 // @match        https://hisaw.ntuh.gov.tw/WebApplication/Clinics/DiagCertificate*
@@ -692,13 +692,13 @@
         return `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;
     }
 
-    function waitForEl(selector, timeout = 10000) {
+    function waitForEl(selector, timeout = 10000, accept = () => true) {
         return new Promise((resolve, reject) => {
             const check = () => {
                 const selectors = selector.split(',');
                 for (const sel of selectors) {
                     const el = document.querySelector(sel.trim());
-                    if (el) {
+                    if (el && accept(el)) {
                         if ((el.id && el.id.includes('Msg')) || el.className.includes('errorMsgText')) {
                             if (el.textContent.trim()) return el;
                         } else {
@@ -1272,6 +1272,34 @@
             : records[0] || empty;
     }
 
+    async function fetchEmgDataWithApproval(inpatStartDate = '') {
+        const emg = fetchEmgData(inpatStartDate);
+        if (!emg.arrivalDT || emg.leaveDT) return emg;
+
+        const table = document.getElementById('NTUHWeb1_gvwEmgHistory');
+        const row = table.querySelectorAll('tr.tableText, tr.tableText2')[0];
+        const details = row?.querySelector('a[id$="lblEmgAccountID"]');
+        if (!details) return emg;
+
+        const statusRows = '#NTUHWeb1_gvwStatusHistory tr.tableText, #NTUHWeb1_gvwStatusHistory tr.tableText2';
+        const previousRows = new Set(document.querySelectorAll(statusRows));
+        const loaded = waitForEl(statusRows, 8000, row => !previousRows.has(row)).catch(() => null);
+        simulateClick(details);
+        if (!await loaded) return emg;
+
+        const approvedRow = Array.from(document.querySelectorAll(statusRows)).reverse().find(row =>
+            !previousRows.has(row) &&
+            row.querySelector('span[id$="lbnDiagnosisCode"]')?.textContent.trim() === '核准離部');
+        const leaveDT = approvedRow?.querySelector('span[id$="EndDateStr"]')?.textContent.trim();
+        if (!leaveDT || !/^\d{4}[/-]\d{2}[/-]\d{2}\s+\d{2}:\d{2}$/.test(leaveDT)) return emg;
+        return { ...emg, leaveDT, leaveDate: leaveDT.substring(0, 10).replace(/-/g, '/'), usedApprovalTime: true };
+    }
+
+    function setEmgLeaveNote(usedApprovalTime) {
+        const note = document.getElementById('ntuh-diag-emg-leave-note');
+        if (note) note.hidden = !usedApprovalTime;
+    }
+
     function buildOpdText(dates, startDateStr, dept, calendar = 'gregorian') {
         if (!dates || dates.length === 0) return '';
         let filtered = dates;
@@ -1571,10 +1599,13 @@
         if (hasEmg && emg && emg.arrivalDT && !(hasInpat && fromEmg)) {
             const emgArrivalDateObj = parseDate(emg.arrivalDT);
             if (emgArrivalDateObj) {
+                const arrivalText = `於${formatDateTime(emg.arrivalDT)}至本院急診`;
+                const leaveText = emg.leaveDT
+                    ? `，經診斷治療及留院觀察後，於${formatDateTime(emg.leaveDT)}離院` : '';
                 events.push({
                     type: 'emg',
                     date: emgArrivalDateObj,
-                    text: `於${formatDateTime(emg.arrivalDT)}至本院急診，經診斷治療及留院觀察後，於${formatDateTime(emg.leaveDT || emg.arrivalDT)}離院`
+                    text: arrivalText + leaveText
                 });
             }
         }
@@ -1622,7 +1653,7 @@
         if (events.length === 1) {
             const ev = events[0];
             if (ev.type === 'emg') {
-                return `病人於${formatDateTime(emg.arrivalDT)}至本院急診，經診斷治療及留院觀察後，於${formatDateTime(emg.leaveDT || emg.arrivalDT)}離院${closingSentence('emg')}`;
+                return `病人${ev.text}${closingSentence(ev.type)}`;
             }
             return `病人因上述原因，${ev.text}${closingSentence(ev.type)}`;
         }
@@ -1676,9 +1707,17 @@
                 setDiagStatus('展開急診資料…', 'warn');
                 await expandOne('NTUHWeb1_btnEmgHistoryShowHide', '#NTUHWeb1_gvwEmgHistory tr.tableText, #NTUHWeb1_divEmgHistoryInfo');
                 try {
-                    const autoEmg = fetchEmgData(hasInpatUI ? inpat.inpatStartDate : '');
                     const manualArrival = document.getElementById('ntuh-diag-emg-arrival')?.value.trim();
-                    const manualLeave = document.getElementById('ntuh-diag-emg-leave')?.value.trim();
+                    const leaveInput = document.getElementById('ntuh-diag-emg-leave');
+                    const manualLeave = leaveInput?.value.trim();
+                    const inpatStartDate = hasInpatUI ? inpat.inpatStartDate : '';
+                    const autoEmg = hasEmgUI && !manualLeave
+                        ? await fetchEmgDataWithApproval(inpatStartDate)
+                        : fetchEmgData(inpatStartDate);
+                    if (autoEmg.usedApprovalTime && leaveInput) {
+                        leaveInput.value = autoEmg.leaveDT;
+                        setEmgLeaveNote(true);
+                    }
                     emg = { ...autoEmg };
                     emg.arrivalDT = manualArrival || autoEmg.arrivalDT;
                     emg.leaveDT = manualLeave || autoEmg.leaveDT;
@@ -1762,8 +1801,7 @@
 
             if (hasEmgUI && emg && emg.arrivalDT) {
                 const start = emg.arrivalDT.substring(0, 10).trim().replace(/-/g, '/');
-                const end = emg.leaveDate || start;
-                dateCandidates.push({ start, end });
+                dateCandidates.push({ start, end: emg.leaveDate });
             }
 
             if (hasOpdUI && opdDates.length > 0) {
@@ -1796,12 +1834,12 @@
                     if (!minDateStr || new Date(cand.start) < new Date(minDateStr)) {
                         minDateStr = cand.start;
                     }
-                    if (!maxDateStr || new Date(cand.end) > new Date(maxDateStr)) {
+                    if (cand.end && (!maxDateStr || new Date(cand.end) > new Date(maxDateStr))) {
                         maxDateStr = cand.end;
                     }
                 }
                 webStartDate = minDateStr;
-                webEndDate = maxDateStr;
+                webEndDate = maxDateStr || '';
             }
 
             if (cbxI) {
@@ -1942,6 +1980,7 @@
                 <div id="ntuh-diag-emg-detail" style="display:none;flex-direction:column;gap:6px;margin-bottom:4px;">
                     <input id="ntuh-diag-emg-arrival" type="text" placeholder="急診入院 YYYY/MM/DD HH:mm" style="background:#0f1420;border:1px solid #2d3650;border-radius:6px;color:#c8d3e8;padding:5px 8px;" />
                     <input id="ntuh-diag-emg-leave" type="text" placeholder="急診離院 YYYY/MM/DD HH:mm" style="background:#0f1420;border:1px solid #2d3650;border-radius:6px;color:#c8d3e8;padding:5px 8px;" />
+                    <small id="ntuh-diag-emg-leave-note" hidden style="color:#f0a030;font-size:11px;">尚無離部時間，目前帶入核准離部時間。</small>
                 </div>
 
                 <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
@@ -1992,18 +2031,21 @@
         document.body.appendChild(panel);
         document.getElementById('ntuh-diag-calendar').value = 'gregorian';
         document.getElementById('ntuh-diag-discharge').value = tomorrowStr();
+        document.getElementById('ntuh-diag-emg-leave').addEventListener('input', () => setEmgLeaveNote(false));
 
         document.getElementById('ntuh-diag-has-emg').addEventListener('change', async function() {
             const detailEl = document.getElementById('ntuh-diag-emg-detail');
             if (this.checked) {
+                setEmgLeaveNote(false);
                 detailEl.style.display = 'flex';
                 setDiagStatus('展開急診資料…', 'warn');
                 await expandOne('NTUHWeb1_btnEmgHistoryShowHide', '#NTUHWeb1_gvwEmgHistory tr.tableText, #NTUHWeb1_divEmgHistoryInfo');
                 try {
-                    const emg = fetchEmgData();
+                    const emg = await fetchEmgDataWithApproval();
                     if (emg.arrivalDT) {
                         document.getElementById('ntuh-diag-emg-arrival').value = emg.arrivalDT;
                         document.getElementById('ntuh-diag-emg-leave').value = emg.leaveDT;
+                        setEmgLeaveNote(emg.usedApprovalTime);
                         setDiagStatus('已讀取急診日期', 'ok');
                     } else {
                         setDiagStatus('未找到急診紀錄', 'warn');
@@ -2167,9 +2209,10 @@
             setDiagStatus('自動偵測病歷中：展開急診資料…', 'warn');
             await expandOne('NTUHWeb1_btnEmgHistoryShowHide', '#NTUHWeb1_gvwEmgHistory tr.tableText, #NTUHWeb1_divEmgHistoryInfo');
             let emg = { arrivalDT: '', leaveDT: '', leaveDate: '' };
-            try { emg = fetchEmgData(inpat.inpatStartDate); } catch (e) { console.warn(e.message); }
+            try { emg = await fetchEmgDataWithApproval(inpat.inpatStartDate); } catch (e) { console.warn(e.message); }
             const emgFeedsThisStay = emgFeedsStay(emg, inpat.inpatStartDate);
             const shouldCheckEmg = !!emg.arrivalDT && (!inpat.inpatStartDate || emgFeedsThisStay);
+            setEmgLeaveNote(shouldCheckEmg && emg.usedApprovalTime);
             if (shouldCheckEmg) {
                 document.getElementById('ntuh-diag-has-emg').checked = true;
                 document.getElementById('ntuh-diag-emg-detail').style.display = 'flex';
