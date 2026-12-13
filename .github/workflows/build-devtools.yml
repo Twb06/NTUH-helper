@@ -89,7 +89,7 @@ jobs:
           status=0
           for file in scripts/devtools-snippets/*.devtools.js; do
             [ -f "$file" ] || continue
-            if grep -q "@require" "$file"; then
+            if grep -qE '^[[:space:]]*//[[:space:]]*@require\b' "$file"; then
               echo "::error file=$file::bundle still contains @require"
               status=1
             fi

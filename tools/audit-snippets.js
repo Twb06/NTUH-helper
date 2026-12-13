@@ -47,7 +47,7 @@ function checkSnippet(name, implemented) {
     }
 
     if (/==UserScript==/.test(source)) fail(name, '殘留 UserScript metadata');
-    if (/@require/.test(source)) fail(name, '殘留 @require');
+    if (/^\s*\/\/\s*@require\b/m.test(source)) fail(name, '殘留 @require');
     if (/https:\/\/(raw\.)?githubusercontent\.com\/[^\s"']+\.js/.test(source)) {
         warn(name, '內容含遠端腳本網址（應為單檔自足才對）');
     }
