@@ -21,7 +21,7 @@
 | `lab-summary` | 整理檢驗報告，自動分類並顯示日期與趨勢；結果可在「趨勢」段落與「表格」對齊兩種呈現間切換，並記住呈現與輸出疏密設定；支援 Culture／PCR、CSF 獨立分組、PCT、抗藥性標註、清單／橫式／綠單模式，以及背景抓取檢驗摘要 | 通用 | 報告頁點右下角「整理檢驗」，結果框標題列可切換趨勢／表格與輸出疏密 | [安裝](https://www.tampermonkey.net/script_installation.php#url=https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/lab-summary.user.js) |
 | `morning-briefing` | 晨間簡報：病房列表一鍵在新分頁產生「昨夜狀態」總覽，依列表順序列出所有病人，一行並排兩人；每人附生命徵象圖、給氧／尿量變化、現行抗生素（藥歷頁院方分類）與管路天數、新檢驗與影像報告、昨夜醫囑變更（背景載入，有就亮「新醫囑」） | 通用 | 病房列表查詢區點「晨間簡報」（時間窗固定為前一日 17:00 起，週一回溯到週五） | [安裝](https://www.tampermonkey.net/script_installation.php#url=https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/morning-briefing.user.js) |
 | `rounds-sheet` | 查房單：病房列表一鍵產生可編輯、可列印的 A4 查房單（一頁 11 位），自動帶入病人資料及「准」連結的預出院／已出院日期。頁首 CR／VS 分列，自動配對姓名、員編與簡碼，可新增人員或選擇僅此頁／所有頁面移除。右側抗生素、管路、生命徵象等資料塊可拖入同一病人欄位，手動填寫與人員增刪選擇自動暫存 | 通用 | 病房列表查詢區點「查房單」，頁首用「＋／−」增刪人員，填寫後按「列印」 | [安裝](https://www.tampermonkey.net/script_installation.php#url=https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/rounds-sheet.user.js) |
-| `consult-oph` | 照會眼鏡猴：在單筆照會紀錄頁免背景分頁、同源直抓眼科登記系統（`QueryOPHReport`）、EMR（4 年內各眼科醫師最後門診與未來預約、多來源 `s/p` 手術彙整含 `YYYY/MM/DD` 嚴格去重、住院、歷史照會、Past Hx 標準範本、Local Findings、過敏史）及住院／急診 `ProgressNote`（含 `NHI Mediation`／健保藥歷解析，並與院內 EMR 眼科用藥統一整理為 `YYYY/MM/DD: [OD/OS/OU] treated at <院所|NTUH OPD/ER> with ...`），呈現 `【YYYYMMDD】` 格式最後視力／眼壓與各紀錄連結；支援 PDF 摘要雙模式切換（按需／自動）、一鍵帶入歷史照會及於可編輯照會欄位附加摘要 | OPH | 開啟 `NotifyOtherDoctor.aspx` 照會紀錄頁後，點擊右下角「🐵 照會眼鏡猴」浮動按鈕抓取並展開看板 | [安裝](https://www.tampermonkey.net/script_installation.php#url=https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/consult-oph.user.js) |
+| `consult-oph` | 照會眼鏡猴：在照會紀錄頁免背景分頁直抓眼科 VA／IOP、EMR（門診與預約、`s/p` 手術去重、住院、歷史照會、Past Hx、Local Findings、過敏史）及住院／急診 Progress Note（含健保藥歷與院內眼藥水統一整理）；支援 PDF 摘要讀取、一鍵帶入歷史照會與附加摘要至可編輯欄位 | OPH | 照會紀錄頁（`NotifyOtherDoctor.aspx`）點右下角「🐵 照會眼鏡猴」 | [安裝](https://www.tampermonkey.net/script_installation.php#url=https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/consult-oph.user.js) |
 
 ### 自動執行型
 
@@ -60,6 +60,7 @@
 | `goto-nursing-handover` | 新開分頁跳轉到該病人的「護理交班」頁面 | 通用 | Portal 病人專屬頁面（TPR、病程、處方、診療等） | [raw](https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/bookmarklets/goto-nursing-handover.js) |
 | `goto-nursing-notes` | 新開分頁跳轉到該病人的「護理紀錄」頁面 | 通用 | Portal 病人專屬頁面（TPR、病程、處方、診療等） | [raw](https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/bookmarklets/goto-nursing-notes.js) |
 | `goto-emergency` | 新開分頁跳轉到「急診」頁面 | 通用 | Portal 任一網域 | [raw](https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/bookmarklets/goto-emergency.js) |
+| `goto-emr-from-er` | 從急診頁面網址或頁面連結取得 Session 和 PersonID，在新分頁開啟電子病歷 | 通用 | 台大急診系統病人頁面 | [raw](https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/bookmarklets/goto-emr-from-er.js) |
 | `renew-orders` | 勾選目前全部 orders，隔離部分自動選擇繼續隔離 | 通用 | Portal renew 頁面 | [raw](https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/bookmarklets/renew-orders.js) |
 | `login-express` | 1. 首次使用：填寫帳號與密碼，工具會保存 Portal 處理後的雜湊密碼，辨識驗證碼並完成登入；2. 快速登入：後續登入時直接使用已儲存的登入資訊，辨識驗證碼並完成登入；3. 清除資訊：在驗證碼欄輸入 `remove` 後執行，即可刪除已保存的登入資訊。 | 通用 | Portal 登入頁面（Login.aspx） | [raw](https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/bookmarklets/login-express.js) |
 
