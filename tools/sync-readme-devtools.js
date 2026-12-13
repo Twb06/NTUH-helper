@@ -16,7 +16,7 @@ function buildBlock(manifest) {
     const limited = manifest.filter(item => item.crossOriginHosts.length > 0);
     const totalKb = manifest.reduce((sum, item) => sum + item.sizeKb, 0).toFixed(1);
     const lines = [
-        `> 以下內容由 CI 依 \`scripts/devtools-snippets/manifest.json\` 自動產生（共 ${manifest.length} 支、合計約 ${totalKb} KB），請勿手動編輯本區塊。`,
+        `> 以下連結指向 [\`devtools-latest\` Release](https://github.com/Twb06/NTUH-helper/releases/tag/devtools-latest)（依 \`manifest.json\` 產生，共 ${manifest.length} 支、合計約 ${totalKb} KB）。`,
         '',
         '| 單檔 | 大小 | 跨來源限制 |',
         '|---|---|---|',

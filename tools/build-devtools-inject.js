@@ -80,10 +80,27 @@ function buildRequiresBlock(requires) {
     return parts.join('\n') + '\n';
 }
 
-// 只在腳本本身會做跨來源請求時提出警告（同院區網域不算）
-function crossOriginHosts(source) {
-    return [...source.matchAll(/@connect\s+(\S+)/g)].map(match => match[1])
-        .filter(host => !/^(hchhisaw|hisaw|hchihisaw|ihisaw)\.ntuh\.gov\.tw$/.test(host));
+// 只在腳本本身會做跨來源請求時提出警告
+function crossOriginHosts(source, matches, resources) {
+    const matchHosts = new Set(
+        (matches || [])
+            .map(m => {
+                const hit = m.match(/^https?:\/\/([^/]+)/i);
+                return hit ? hit[1].toLowerCase() : '';
+            })
+            .filter(Boolean)
+    );
+    const hasInlinedPdfWorker = (resources || []).some(r => r.name === 'pdfWorker');
+    const alwaysCrossFromHis = /^(?:hch)?(?:ehisaw|eformaw)\.ntuh\.gov\.tw$/i;
+    return [...source.matchAll(/@connect\s+(\S+)/g)]
+        .map(match => match[1].toLowerCase())
+        .filter(host => {
+            if (host === '*') return true;
+            if (hasInlinedPdfWorker && (host === 'github.com' || host === 'raw.githubusercontent.com')) return false;
+            if (alwaysCrossFromHis.test(host)) return true;
+            if (matchHosts.size === 0) return !/^(hchhisaw|hisaw|hchihisaw|ihisaw)\.ntuh\.gov\.tw$/.test(host);
+            return !matchHosts.has(host);
+        });
 }
 
 function buildOne(fileName, shim) {
@@ -92,8 +109,8 @@ function buildOne(fileName, shim) {
     const body = stripMetadata(source);
     const resourcesBlock = buildResourcesBlock(resources);
     const requiresBlock = buildRequiresBlock(requires);
-    const risky = [...new Set(crossOriginHosts(source))].sort();
-    const usesGmRequest = /GM_xmlhttpRequest/.test(body);
+    const risky = [...new Set(crossOriginHosts(source, matches, resources))].sort();
+    const usesGmRequest = /GM_xmlhttpRequest/.test(requiresBlock + '\n' + body);
     const notes = risky.length && usesGmRequest
         ? `本腳本會做跨來源 GM_xmlhttpRequest（${risky.join(', ')}），DevTools 模式下該功能會被 CORS 阻擋。`
         : '';
@@ -176,7 +193,7 @@ function main() {
         const lines = [
             '# DevTools 單檔版（自動產生，請勿手改）',
             '',
-            '本目錄由 CI 全自動產生：修改 `scripts/*.user.js` 並 push 後，Actions 會執行測試、重建全部單檔，並自動提交回本目錄。**請勿手動編輯本目錄任何檔案**（會被下一次 CI 覆蓋）。',
+            '本目錄由本機建置或 CI 自動產生：修改 `scripts/*.user.js` 並 push 至 `main` 後，Actions 會執行測試、重建全部單檔，並自動發布至 GitHub Releases（`devtools-latest`），不提交回 git 歷史。**請勿手動編輯本目錄任何檔案**。',
             '',
             '## 使用方式',
             '',
