@@ -10,7 +10,7 @@ const MANIFEST = path.join(ROOT, 'scripts/devtools-snippets/manifest.json');
 const START = '<!-- DEVTOOLS-SYNC:START -->';
 const END = '<!-- DEVTOOLS-SYNC:END -->';
 
-const blobBase = 'https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/';
+const blobBase = 'https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/';
 
 function buildBlock(manifest) {
     const limited = manifest.filter(item => item.crossOriginHosts.length > 0);

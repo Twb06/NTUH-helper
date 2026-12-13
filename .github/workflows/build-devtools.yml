@@ -1,8 +1,12 @@
 name: CI & DevTools Bundles
 
 # 單一 workflow：lint／policy／建置都在這裡，lint 只跑一次。
-# 關卡（lint、policy）通過才會上傳正式 artifact 並（僅 main）自動 commit；
-# 未通過時仍會建置並上傳「ungated」備援 artifact，但永不自動 commit。
+# 關卡（lint、policy）通過才會上傳正式 artifact 並（僅 main）發布至 devtools-latest Release；
+# 未通過時仍會建置並上傳「ungated」備援 artifact，但永不發布 Release。
+
+concurrency:
+  group: devtools-${{ github.ref }}
+  cancel-in-progress: false
 
 on:
   push:
@@ -52,7 +56,7 @@ jobs:
       - name: Validate userscript metadata
         run: bash tools/policy-check.sh
 
-  # 合格產物：lint 與 policy 都通過才會執行 → 上傳 devtools-snippets，並（僅 main）自動 commit。
+  # 合格產物：lint 與 policy 都通過才會執行 → 上傳 devtools-snippets，並（僅 main）發布至 Release。
   build-devtools:
     needs: [lint, policy]
     runs-on: ubuntu-latest
@@ -71,9 +75,6 @@ jobs:
 
       - name: Build snippet manager
         run: node tools/build-snippet-manager.js
-
-      - name: Sync README script list
-        run: node tools/sync-readme-devtools.js
 
       - name: Static audit of snippets
         run: node tools/audit-snippets.js
@@ -107,18 +108,28 @@ jobs:
             node --check "$file"
           done
 
-      - name: Commit generated snippets and README
+      - name: Publish DevTools Release (devtools-latest)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add scripts/devtools-snippets README.md
-          if git diff --cached --quiet; then
-            echo "DevTools snippets / README already up to date"
+          TAG="devtools-latest"
+          TITLE="DevTools Snippets (Latest)"
+          NOTES="自動建置的 DevTools 單檔與整合管理器（\`_manager.devtools.js\`），每次推送至 \`main\` 並通過檢查後自動更新。"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              scripts/devtools-snippets/*.devtools.js \
+              scripts/devtools-snippets/manifest.json \
+              --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
           else
-            git commit -m "chore(devtools): 重新產生 DevTools snippets 與 README 清單 [skip ci]"
-            git push
+            gh release create "$TAG" \
+              scripts/devtools-snippets/*.devtools.js \
+              scripts/devtools-snippets/manifest.json \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --target "${{ github.sha }}"
           fi
 
       - name: Upload snippets as artifact
