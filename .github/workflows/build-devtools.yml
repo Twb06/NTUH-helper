@@ -1,0 +1,179 @@
+name: CI & DevTools Bundles
+
+# 單一 workflow：lint／policy／建置都在這裡，lint 只跑一次。
+# 關卡（lint、policy）通過才會上傳正式 artifact 並（僅 main）自動 commit；
+# 未通過時仍會建置並上傳「ungated」備援 artifact，但永不自動 commit。
+
+on:
+  push:
+    paths:
+      - "**/*.js"
+      - "!scripts/devtools-snippets/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".eslintrc.json"
+      - ".eslintignore"
+      - ".github/workflows/build-devtools.yml"
+      - "tools/policy-check.sh"
+  pull_request:
+    paths:
+      - "**/*.js"
+      - "!scripts/devtools-snippets/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".eslintrc.json"
+      - ".eslintignore"
+      - "tools/policy-check.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  lint:
+    name: Lint JS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "lts/*"
+          cache: "npm"
+
+      - run: npm ci
+      - run: npm run lint
+
+  policy:
+    name: Policy Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate userscript metadata
+        run: bash tools/policy-check.sh
+
+  # 合格產物：lint 與 policy 都通過才會執行 → 上傳 devtools-snippets，並（僅 main）自動 commit。
+  build-devtools:
+    needs: [lint, policy]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "lts/*"
+
+      - name: Run regression tests
+        run: node tools/test-diagcertificate.js
+
+      - name: Build DevTools single-file snippets
+        run: node tools/build-devtools-inject.js --all
+
+      - name: Build snippet manager
+        run: node tools/build-snippet-manager.js
+
+      - name: Sync README script list
+        run: node tools/sync-readme-devtools.js
+
+      - name: Static audit of snippets
+        run: node tools/audit-snippets.js
+
+      - name: Smoke test snippets in headless Chrome
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: node tools/smoke-devtools.js
+
+      - name: Verify snippets are self-contained
+        run: |
+          set -euo pipefail
+          status=0
+          for file in scripts/devtools-snippets/*.devtools.js; do
+            [ -f "$file" ] || continue
+            if grep -q "@require" "$file"; then
+              echo "::error file=$file::bundle still contains @require"
+              status=1
+            fi
+            if grep -qE "https://(raw\.)?githubusercontent\.com/[^\"'\` ]+\.js" "$file"; then
+              echo "::warning file=$file::bundle references a remote script URL"
+            fi
+          done
+          exit "$status"
+
+      - name: Verify snippets parse as JavaScript
+        run: |
+          set -euo pipefail
+          for file in scripts/devtools-snippets/*.devtools.js; do
+            [ -f "$file" ] || continue
+            node --check "$file"
+          done
+
+      - name: Commit generated snippets and README
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add scripts/devtools-snippets README.md
+          if git diff --cached --quiet; then
+            echo "DevTools snippets / README already up to date"
+          else
+            git commit -m "chore(devtools): 重新產生 DevTools snippets 與 README 清單 [skip ci]"
+            git push
+          fi
+
+      - name: Upload snippets as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: devtools-snippets
+          path: |
+            scripts/devtools-snippets/*.devtools.js
+            scripts/devtools-snippets/manifest.json
+            scripts/devtools-snippets/README.md
+          if-no-files-found: error
+
+  # 備援產物：關卡未通過時仍建置並上傳，方便先行取用或除錯；名稱標明 ungated，且永不 commit。
+  # 例：pacs-downloader 的既有 lint 錯誤尚未修復時，仍可取用這份 artifact。
+  build-devtools-ungated:
+    needs: [lint, policy]
+    if: "!cancelled() && (needs.lint.result != 'success' || needs.policy.result != 'success')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "lts/*"
+
+      - name: Note gate status
+        run: |
+          {
+            echo "### ⚠ 關卡未通過，以下為**未經審核（ungated）**的產物"
+            echo ""
+            echo "- Lint JS：${{ needs.lint.result }}"
+            echo "- Policy Checks：${{ needs.policy.result }}"
+            echo ""
+            echo "這份 artifact 未通過品質關卡，**不會**自動提交回 main，請僅供先行取用或除錯。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build DevTools single-file snippets
+        run: node tools/build-devtools-inject.js --all
+
+      - name: Build snippet manager
+        run: node tools/build-snippet-manager.js
+
+      - name: Static audit of snippets
+        run: node tools/audit-snippets.js
+
+      - name: Smoke test snippets in headless Chrome
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: node tools/smoke-devtools.js
+
+      - name: Upload ungated snippets as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: devtools-snippets-ungated
+          path: |
+            scripts/devtools-snippets/*.devtools.js
+            scripts/devtools-snippets/manifest.json
+          if-no-files-found: error

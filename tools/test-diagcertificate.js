@@ -425,6 +425,48 @@ const ops = [
     assert(!inpatWithOpd.includes('出院後宜於門診持續追蹤治療'), 'Explicit 回診 replaces the generic post-discharge closing');
     assert(inpatWithOpd.endsWith('宜於門診持續追蹤治療。'), 'Closing still ends with the follow-up sentence');
 
+    // ── 出院後回診：多個門診日合併成一句，不逐日重複「出院後於…」─────────
+    const multiPostDischarge = context.api.buildText({
+        hasInpat: true, hasOpd: true, hasOp: true, hasEmg: false,
+        opdDates: ['2026/09/01', '2026/09/20', '2026/10/01', '2026/10/15'], opdStartDate: '2026/09/01',
+        inpat: { inpatStartDate: '2026/09/10', timeline: [{ bed: '08C', start: '2026/09/10', end: '2026/09/16', dept: '眼科', acct: 'a' }] },
+        emg: { arrivalDT: '', leaveDT: '' }, dept: '眼科',
+        opEvents: [{ date: '2026/09/12', name: '白內障' }], feeEvents: [], dischargeDate: '2026/09/16'
+    });
+    assert.equal((multiPostDischarge.match(/出院後於/g) || []).length, 1,
+        'Several post-discharge visits must not repeat 出院後於 once per visit');
+    assert.equal((multiPostDischarge.match(/門診追蹤/g) || []).length, 1,
+        'Pre-discharge visits stay one merged segment even with several post-discharge visits');
+    assert(multiPostDischarge.includes('出院後於西元2026年09月20日、10月01日、10月15日回診'),
+        'Post-discharge visits are listed once, comma-separated inside a single sentence');
+
+    // ── 無住院：結尾也必須有「宜於門診持續追蹤治療。」──────────────────
+    const followUpClosing = '，宜於門診持續追蹤治療。';
+    const opdOnly = context.api.buildText({
+        hasInpat: false, hasOpd: true, hasOp: false, hasEmg: false,
+        opdDates: ['2026/09/01', '2026/09/08'], opdStartDate: '2026/09/01',
+        inpat: { inpatStartDate: '', timeline: [] }, emg: { arrivalDT: '', leaveDT: '' },
+        dept: '眼科', opEvents: [], feeEvents: [], dischargeDate: ''
+    });
+    assert(opdOnly.endsWith(followUpClosing), 'Pure outpatient note closes with the follow-up sentence');
+    assert(!opdOnly.includes('出院後'), 'No admission must never mention 出院後');
+    const opOnly = context.api.buildText({
+        hasInpat: false, hasOpd: false, hasOp: true, hasEmg: false,
+        opdDates: [], opdStartDate: '',
+        inpat: { inpatStartDate: '', timeline: [] }, emg: { arrivalDT: '', leaveDT: '' },
+        dept: '眼科', opEvents: [{ date: '2026/09/15', name: '白內障' }], feeEvents: [], dischargeDate: ''
+    });
+    assert(opOnly.endsWith(followUpClosing), 'Outpatient surgery note closes with the follow-up sentence');
+    assert(interleaved.endsWith(followUpClosing), 'Mixed outpatient/surgery timeline keeps the closing sentence');
+    const emgOnly = context.api.buildText({
+        hasInpat: false, hasOpd: false, hasOp: false, hasEmg: true,
+        opdDates: [], opdStartDate: '',
+        inpat: { inpatStartDate: '', timeline: [] },
+        emg: { arrivalDT: '2026/09/05 20:10', leaveDT: '2026/09/06 03:00', leaveDate: '2026/09/06', disposition: '返家' },
+        dept: '眼科', opEvents: [], feeEvents: [], dischargeDate: ''
+    });
+    assert(emgOnly.endsWith(followUpClosing), 'ED-only note closes with the same follow-up sentence');
+
     // ── 住院：出院前門診也要依其他事件交錯（門診→手術→住院）────────────
     const inpatSplit = context.api.buildText({
         hasInpat: true, hasOpd: true, hasOp: true, hasEmg: false,
