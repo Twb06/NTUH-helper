@@ -14,6 +14,7 @@ let scheduleFixture = [];
 const readinessObservers = [];
 const documentMock = {
     cookie: '',
+    addEventListener() {},
     getElementById: id => elements.get(id) || null,
     querySelector: () => null,
     querySelectorAll: selector => selector.includes('op-rows-container') ? opRows : selector.includes('dgOpScheduleData') ? scheduleFixture : []
