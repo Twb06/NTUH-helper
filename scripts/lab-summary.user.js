@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NTUH 檢驗整理
 // @namespace    https://github.com/Twb06/NTUH-helper
-// @version      0.8.1
+// @version      0.8.2
 // @description  在檢驗報告頁 (MedicalReportContent.aspx) 自動讀取 DOM，整理成「趨勢」段落或「對齊表格」兩種呈現，可於結果框標題列切換並記住選擇（支援清單版與綠單趨勢版）。依檢體種類分流，血液/尿液/糞便/腹水/血氣各自成組，項目名一律用縮寫。表格呈現：Renal 與電解質合成 Renal & e-、不列 eGFR、AMY/Lip 歸 Pancreas、藥物濃度歸 Drug，培養與 PCR panel 改列在 [Pathogen]（<MM/DD> 名稱: 結果）
 // @match        *://*.ntuh.gov.tw/WebApplication/ElectronicMedicalReportViewer/MedicalReportContent.aspx*
 // @match        *://*.ntuh.gov.tw/WebApplication/ElectronicMedicalReportViewer/MobileReportPage.aspx*
@@ -87,13 +87,13 @@
     const HEMOGRAM_MAIN = ['WBC', 'Hb', 'Plt', 'CRP', 'PCT'];
     // 差別計數（Seg 已附在 WBC 後面，這裡放其餘的）獨立成一段
     const HEMOGRAM_EXT = ['Band', 'Eos.', 'Baso.', 'Lym.', 'Mono.'];
-    const LIVER = ['ALT', 'AST', 'ALP', 'T-Bil', 'D-Bil', 'GGT', 'Alb', 'TP', 'NH3'];
+    const LIVER = ['AST', 'ALT', 'ALP', 'GGT', 'T-Bil', 'D-Bil', 'Alb', 'TP', 'NH3'];
     const RENAL = ['BUN', 'CRE', 'eGFR', 'UA'];
     const ELECTROLYTES = ['Na', 'K', 'Cl', 'Ca', 'P', 'Mg'];
     const CARDIAC = ['CK', 'CK-MB', 'TnT', 'NT-proBNP', 'BNP'];
     const LIPID = ['T-CHO', 'TG', 'LDL-C', 'HDL-C'];
     const TUMOR_MARKER = ['CgA', 'CEA', 'CA19-9', 'AFP', 'PSA', 'CA-125', 'CA15-3', 'SCC', 'NSE'];
-    const SEROLOGY = ['HBsAg', 'Anti-HBs', 'Anti-HCV', 'HIV', 'VDRL'];
+    const SEROLOGY = ['HBsAg', 'Anti-HBs', 'Anti-HBc', 'Anti-HCV', 'HIV', 'VDRL'];
     const THYROID = ['TSH', 'Free T4', 'T4', 'T3'];
     const OTHERS = ['Glucose', 'HbA1c', 'LDH', 'AMY', 'Lip', 'VIT. B12', 'Folic Acid', 'LA'];
     // VBG 的 PO2 沒有臨床意義，只有 ABG 才看；LA 併進氣體分析一起呈現
@@ -246,7 +246,7 @@
         // 甲狀腺
         'hsTSH': 'TSH', 'TSH': 'TSH', 'Free T4': 'Free T4', 'T4': 'T4', 'T3': 'T3',
         // 血清學（B/C 肝、HIV、梅毒）
-        'HBsAg': 'HBsAg', 'Anti-HBs': 'Anti-HBs', 'Anti-HCV Ab': 'Anti-HCV',
+        'HBsAg': 'HBsAg', 'Anti-HBs': 'Anti-HBs', 'Anti-HBc': 'Anti-HBc', 'Anti-HCV Ab': 'Anti-HCV',
         'Anti-HCV': 'Anti-HCV',
         'HIV Ag/Ab Combo -for screening test': 'HIV', 'HIV Ag/Ab Combo': 'HIV',
         'S.T.S.': 'VDRL',
