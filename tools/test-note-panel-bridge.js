@@ -1,4 +1,3 @@
-/* eslint-env node */
 // Panel bridge contract/behaviour test. Synthetic only, no network, no PHI.
 // Run: node tools/test-note-panel-bridge.js
 const assert = require('node:assert/strict');

@@ -1,4 +1,3 @@
-/* eslint-env node */
 // node tools/test-news2.js — vitalsign 解析的自我檢查（無測試框架，失敗即 exit 1）
 const assert = require('assert');
 const N = require('../scripts/lib/news2.js');

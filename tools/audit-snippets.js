@@ -1,4 +1,3 @@
-/* eslint-env node */
 // 靜態稽核 DevTools 單檔產物：語法、metadata、shim 覆蓋率、manifest／manager 一致性。
 // 零外部依賴，可在本機或 CI 執行。
 //

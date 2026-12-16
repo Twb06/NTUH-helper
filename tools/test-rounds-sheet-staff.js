@@ -1,4 +1,3 @@
-/* eslint-env node */
 // Synthetic records only. Run: node tools/test-rounds-sheet-staff.js
 const assert = require('assert');
 const fs = require('fs');
