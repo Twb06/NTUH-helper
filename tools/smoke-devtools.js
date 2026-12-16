@@ -1,4 +1,3 @@
-/* eslint-env node */
 // 以「無頭 Chrome + DevTools Protocol」實跑每支 DevTools 單檔，抓取載入期的例外與 console 錯誤。
 // 零外部依賴（使用 Node 內建 fetch / WebSocket 與系統既有 Chrome／Edge）。
 //

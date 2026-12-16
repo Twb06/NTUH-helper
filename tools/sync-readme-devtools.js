@@ -1,4 +1,3 @@
-/* eslint-env node */
 // 依 scripts/devtools-snippets/manifest.json 重新產生 README.md 內標記區塊的內容。
 // 由 CI 於建置後自動執行；本機可用 `node tools/sync-readme-devtools.js` 預覽。
 const fs = require('node:fs');

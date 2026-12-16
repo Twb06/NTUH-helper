@@ -1,4 +1,3 @@
-/* eslint-env node */
 // Synthetic fixtures only: no real patient data or network access.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

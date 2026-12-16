@@ -1,4 +1,3 @@
-/* eslint-env node */
 // 產生 snippet 管理器：把 scripts/devtools-snippets/*.devtools.js 打包成單一檔案，
 // 提供啟用／停用與批次執行面板。由 CI 於建置後自動執行。
 //

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NTUH 照會系統 PACS 全序列自動打包下載器 (含檢查名稱與日期版)
 // @namespace    http://tampermonkey.net/
-// @version      0.3.0
+// @version      0.3.1
 // @description  使用 PACS 原生影像下載 API 一次下載全檢查影像 ZIP
 // @match        https://newpacsweb1.ntuh.gov.tw/*
 // @match        https://newpacsweb2.ntuh.gov.tw/*
@@ -328,12 +328,30 @@
         return imageInfo ? `${imageInfo.instanceUid}:${imageInfo.frameNumber}` : '';
     }
 
+    // 放在模組外層（原本寫在 PACS 的 if 區塊裡，strict mode 下外面的 getCurrentActiveImageInfo、getCurrentSeriesKey 看不到，typeof 檢查永遠是 false）
+    function findViewerContext() {
+        const dcmEl = document.querySelector('div[refs="dcm"]');
+        let vm = dcmEl && dcmEl.__vue__;
+        const visited = new Set();
+
+        while (vm && !visited.has(vm)) {
+            visited.add(vm);
+            const viewer = vm.viewer && vm.viewer.viewports ? vm.viewer : (vm.viewports ? vm : null);
+            const referenceList = vm.referenceList || (vm.$store && vm.$store.state && vm.$store.state.referenceList);
+            if (viewer && referenceList && Array.isArray(referenceList.studies)) {
+                return { vm, viewer, referenceList };
+            }
+            vm = vm.$parent;
+        }
+        return null;
+    }
+
     function getCurrentActiveImageInfo(fallbackVm) {
         // dcm 元件本身的 ActiveImage 會隨右上角導航更新；其父層的 viewport 快取可能延遲。
         const fallbackImage = getActiveImageInfo(fallbackVm);
         if (fallbackImage) return fallbackImage;
 
-        const context = typeof findViewerContext === 'function' && findViewerContext();
+        const context = findViewerContext();
         const activeViewport = context && context.viewer && context.viewer.activeViewport;
         const viewports = context && context.viewer && context.viewer.viewports;
         const seriesData = activeViewport && viewports && viewports.viewport &&
@@ -344,7 +362,7 @@
     }
 
     function getCurrentSeriesKey() {
-        const context = typeof findViewerContext === 'function' && findViewerContext();
+        const context = findViewerContext();
         const activeViewport = context && context.viewer && context.viewer.activeViewport;
         const viewports = context && context.viewer && context.viewer.viewports;
         const seriesData = activeViewport && viewports && viewports.viewport &&
@@ -699,23 +717,6 @@
                     }
                 }, 50);
             });
-        }
-
-        function findViewerContext() {
-            const dcmEl = document.querySelector('div[refs="dcm"]');
-            let vm = dcmEl && dcmEl.__vue__;
-            const visited = new Set();
-
-            while (vm && !visited.has(vm)) {
-                visited.add(vm);
-                const viewer = vm.viewer && vm.viewer.viewports ? vm.viewer : (vm.viewports ? vm : null);
-                const referenceList = vm.referenceList || (vm.$store && vm.$store.state && vm.$store.state.referenceList);
-                if (viewer && referenceList && Array.isArray(referenceList.studies)) {
-                    return { vm, viewer, referenceList };
-                }
-                vm = vm.$parent;
-            }
-            return null;
         }
 
         function activateSeriesByIndex(seriesIndex) {

@@ -1,4 +1,3 @@
-/* eslint-env node */
 // node tools/test-handover-sheet.js — 交班單切欄與 xlsx 的自我檢查（無測試框架，失敗即 exit 1）
 // 指定輸出路徑時另存一份合成資料的 xlsx：node tools/test-handover-sheet.js out.xlsx
 const assert = require('assert');

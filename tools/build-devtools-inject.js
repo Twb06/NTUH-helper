@@ -1,4 +1,3 @@
-/* eslint-env node */
 // 產生「可直接貼進 DevTools」的單檔版本（不連任何外部網址、不依賴 Tampermonkey）。
 //
 // 用法：

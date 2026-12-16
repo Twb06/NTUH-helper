@@ -1,4 +1,3 @@
-/* eslint-env node */
 // node tools/build-morning-standalone.js
 // 把 morning-briefing.user.js 連同 lib/news2.js、lib/ntuh-fetch.js、lib/lab-rules.js 與簡化版 OuterData 呼叫
 // 合併成免 @require 的單檔，輸出到 scripts/standalone/（可用第一個參數指定其他輸出路徑）。標頭刻意移除 @require/@updateURL/@downloadURL。
