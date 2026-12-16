@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NTUH 檢驗整理
 // @namespace    https://github.com/Twb06/NTUH-helper
-// @version      0.8.2
+// @version      0.8.3
 // @description  在檢驗報告頁 (MedicalReportContent.aspx) 自動讀取 DOM，整理成「趨勢」段落或「對齊表格」兩種呈現，可於結果框標題列切換並記住選擇（支援清單版與綠單趨勢版）。依檢體種類分流，血液/尿液/糞便/腹水/血氣各自成組，項目名一律用縮寫。表格呈現：Renal 與電解質合成 Renal & e-、不列 eGFR、AMY/Lip 歸 Pancreas、藥物濃度歸 Drug，培養與 PCR panel 改列在 [Pathogen]（<MM/DD> 名稱: 結果）
 // @match        *://*.ntuh.gov.tw/WebApplication/ElectronicMedicalReportViewer/MedicalReportContent.aspx*
 // @match        *://*.ntuh.gov.tw/WebApplication/ElectronicMedicalReportViewer/MobileReportPage.aspx*
@@ -95,11 +95,12 @@
     const TUMOR_MARKER = ['CgA', 'CEA', 'CA19-9', 'AFP', 'PSA', 'CA-125', 'CA15-3', 'SCC', 'NSE'];
     const SEROLOGY = ['HBsAg', 'Anti-HBs', 'Anti-HBc', 'Anti-HCV', 'HIV', 'VDRL'];
     const THYROID = ['TSH', 'Free T4', 'T4', 'T3'];
+    const ADRENAL = ['Cortisol', 'ACTH']; // 使用者 2026-12-16
     const OTHERS = ['Glucose', 'HbA1c', 'LDH', 'AMY', 'Lip', 'VIT. B12', 'Folic Acid', 'LA'];
     // VBG 的 PO2 沒有臨床意義，只有 ABG 才看；LA 併進氣體分析一起呈現
     const VGAS_ORDER = ['pH', 'PCO2', 'HCO3', 'BE', 'LA'];
-    const AGAS_ORDER = ['pH', 'PCO2', 'PO2', 'HCO3', 'BE', 'SO2', 'FiO2', 'LA'];
-    const COAG = ['PT', 'INR', 'aPTT', 'PTT', 'D-dimer', 'Fibrinogen'];
+    const AGAS_ORDER = ['pH', 'PCO2', 'PO2', 'HCO3', 'BE', 'LA', 'SO2', 'FiO2']; // LA 接在 BE 下：使用者 2026-12-16
+    const COAG = ['PT', 'INR', 'aPTT', 'PTT', 'D-dimer', 'FDP', 'Fibrinogen']; // FDP：使用者 2026-12-16
     const STOOL_ORDER = ['WBC', 'RBC', 'OB'];
 
     // 只會出現在血氣報告的項目名（血液生化單不會有這些）
@@ -150,6 +151,7 @@
         ['Lipid', LIPID, []],
         ['Tumor marker', TUMOR_MARKER, []],
         ['Thyroid', THYROID, []],
+        ['Adrenal', ADRENAL, []],
         ['Serology', SEROLOGY, []],
     ];
 
@@ -234,6 +236,9 @@
         'NT-pro BNP': 'NT-proBNP', 'BNP': 'BNP',
         'PT': 'PT', 'PT INR': 'INR', 'PTT': 'PTT',
         'D-dimer': 'D-dimer', 'Fibrinogen': 'Fibrinogen',
+        'FDP': 'FDP', 'F.D.P.': 'FDP', 'FDP(STAT)': 'FDP',
+        // 腎上腺
+        'Cortisol DL': 'Cortisol', 'Cortisol': 'Cortisol', 'ACTH': 'ACTH',
         'aPTT': 'aPTT',
         'Ammonia N': 'NH3', 'Ammonia': 'NH3',
         'CK': 'CK', 'CK-MB': 'CK-MB', 'Troponin-T': 'TnT', 'Troponin-I': 'TnI',
