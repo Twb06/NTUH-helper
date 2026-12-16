@@ -46,7 +46,7 @@ function checkSnippet(name, implemented) {
     }
 
     if (/==UserScript==/.test(source)) fail(name, '殘留 UserScript metadata');
-    if (/@require/.test(source)) fail(name, '殘留 @require');
+    if (/^\s*\/\/\s*@require\b/m.test(source)) fail(name, '殘留 @require');
     if (/https:\/\/(raw\.)?githubusercontent\.com\/[^\s"']+\.js/.test(source)) {
         warn(name, '內容含遠端腳本網址（應為單檔自足才對）');
     }
@@ -118,6 +118,7 @@ function checkManager() {
             addEventListener() { }
         },
         localStorage: { getItem: () => null, setItem() { }, removeItem() { } },
+        location: { href: 'https://ihisaw.ntuh.gov.tw/' },
         CustomEvent: class { }, Event: class { }, setTimeout: () => 0, clearTimeout() { },
         fetch: () => Promise.reject(new Error('offline')), TextDecoder, URL, URLSearchParams, JSON, Object, Array, Math
     };
@@ -148,6 +149,37 @@ function checkManager() {
     if (!sandbox.window.__NTUH_SNIPPET_MANAGER__) fail('_manager.devtools.js', '未匯出管理器 API');
 }
 
+function checkSourceSync(names) {
+    if (!fs.existsSync(SRC_DIR)) return;
+    const sources = fs.readdirSync(SRC_DIR).filter(name => name.endsWith('.user.js')).sort();
+    const expectedSnippets = new Set();
+    sources.forEach(srcName => {
+        const outName = srcName.replace(/\.user\.js$/, '') + '.devtools.js';
+        expectedSnippets.add(outName);
+        const outPath = path.join(SNIPPET_DIR, outName);
+        if (!fs.existsSync(outPath)) {
+            fail(srcName, `缺少對應的 ${outName} 產物`);
+            return;
+        }
+        const srcText = fs.readFileSync(path.join(SRC_DIR, srcName), 'utf8');
+        const outText = fs.readFileSync(outPath, 'utf8');
+        const requires = [...srcText.matchAll(/^\s*\/\/\s*@require\s+\S+\/(scripts\/(?:lib|vendor)\/[^\s?#]+)/gm)].map(m => m[1]);
+        requires.forEach(rel => {
+            if (!outText.includes(`內嵌相依：${rel}`)) {
+                fail(outName, `缺少內嵌相依：${rel}`);
+            }
+        });
+        const resources = [...srcText.matchAll(/^\s*\/\/\s*@resource\s+\S+\s+\S+\/(scripts\/[^\s?#]+)/gm)].map(m => m[1]);
+        resources.forEach(rel => {
+            if (!outText.includes(`內嵌資源：${rel}`)) {
+                fail(outName, `缺少內嵌資源：${rel}`);
+            }
+        });
+    });
+    names.filter(name => !name.startsWith('_manager') && !expectedSnippets.has(name))
+        .forEach(name => fail(name, '對應來源 .user.js 不存在（殘留產物）'));
+}
+
 function main() {
     if (!fs.existsSync(SNIPPET_DIR)) {
         console.error(`✗ 找不到目錄 ${SNIPPET_DIR}，請先執行 node tools/build-devtools-inject.js --all`);
@@ -157,6 +189,7 @@ function main() {
     const implemented = shimImplementedApis();
     const names = files();
     names.forEach(name => checkSnippet(name, implemented));
+    checkSourceSync(names);
     checkManifest(names);
     checkManager();
 

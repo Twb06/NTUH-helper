@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NTUH 處方檢視工具
 // @namespace    https://github.com/Twb06/NTUH-helper
-// @version      1.6.1
+// @version      1.6.2
 // @description  讀取處方醫令頁 (MedicationV2.aspx) 的 OrderBox(一般處方) 與 OrderDisplayBox(自備藥) 兩張 grid，整理目前在使用的藥物成「商品名 劑量 頻率 途徑 開始日 特殊事項」，院內/自備分組對齊輸出並可一鍵複製
 // @match        *://*/*MedicationV2.aspx*
 // @updateURL    https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/prescription-viewer.user.js
@@ -42,6 +42,7 @@
     //   "(管1) 液 Morphine Sulfate Oral Soln ..."         → "Morphine"
     //   "(管4) Lexotan 3 mg/tab"                          → "Lexotan"
     // 學名帶鹽類註記「Metoclopramide (as HCl salt) (Promeran ...)」→ 先剝 (as ...) 再抽 → "Promeran"
+    // 不帶 as 的鹽類註記「Pioglitazone (HCl) (Actos 30 mg/tab)」→ 剝掉後接括號的無數字括號 → "Actos"
     // 自備藥「[自備藥]商品名 strength 劑型」(無括號、手動輸入) → 剝前綴後取第一個英文 token → "Tagrisso"
     function extractBrand(fullName) {
         if (!fullName) return '';
@@ -52,6 +53,9 @@
         src = src.replace(/[（(]\s*管\s*\d+\s*[）)]/g, ' ');
         // 去掉學名鹽類/型態註記 (as HCl salt)/(as sodium)/(as base)，避免抓到 "as"
         src = src.replace(/\(\s*as\b[^)]*\)/gi, ' ');
+        // 去掉不帶 as 的鹽類註記「Pioglitazone (HCl) (Actos 30 mg/tab)」：
+        // 後面緊接另一組括號、且本身不含數字的括號 → 視為學名註記（商品名括號一定帶 strength 數字）
+        src = src.replace(/\([^()\d]*\)(?=\s*\()/g, ' ');
         // 若還有括號：商品名多在括號內(學名(商品名)格式)，丟掉第一個 '(' 前的學名前綴
         const p = src.indexOf('(');
         if (p >= 0) src = src.slice(p + 1);

@@ -1,4 +1,4 @@
-﻿# Hospital-helper
+# Hospital-helper
 
 醫院自動化助手工具集，協助行政作業自動化。
 
@@ -21,6 +21,7 @@
 | `lab-summary` | 整理檢驗報告，自動分類並顯示日期與趨勢；結果可在「趨勢」段落與「表格」對齊兩種呈現間切換，並記住呈現與輸出疏密設定；表格呈現另把 Renal 與電解質合併、AMY/Lip 歸 Pancreas、藥物濃度歸 Drug，培養與 PCR panel 列在 [Pathogen]；支援 Culture／PCR、CSF 獨立分組、PCT、抗藥性標註、清單／橫式／綠單模式，以及背景抓取檢驗摘要 | 通用 | 報告頁點右下角「整理檢驗」，結果框標題列可切換趨勢／表格與輸出疏密 | [安裝](https://www.tampermonkey.net/script_installation.php#url=https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/lab-summary.user.js) |
 | `morning-briefing` | 晨間簡報：病房列表一鍵在新分頁產生「昨夜狀態」總覽，依列表順序列出所有病人，一行並排兩人；每人附生命徵象圖、給氧／尿量變化、現行抗生素（藥歷頁院方分類）與管路天數、新檢驗與影像報告、昨夜醫囑變更（背景載入，有就亮「新醫囑」） | 通用 | 病房列表查詢區點「晨間簡報」（時間窗固定為前一日 17:00 起，週一回溯到週五） | [安裝](https://www.tampermonkey.net/script_installation.php#url=https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/morning-briefing.user.js) |
 | `rounds-sheet` | 查房單：病房列表一鍵產生可編輯、可列印的 A4 查房單（一頁 11 位），自動帶入病人資料及「准」連結的預出院／已出院日期。頁首 CR／VS 分列，自動配對姓名、員編與簡碼，可新增人員或選擇僅此頁／所有頁面移除。右側抗生素、管路、生命徵象等資料塊可拖入同一病人欄位，手動填寫與人員增刪選擇自動暫存 | 通用 | 病房列表查詢區點「查房單」，頁首用「＋／−」增刪人員，填寫後按「列印」 | [安裝](https://www.tampermonkey.net/script_installation.php#url=https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/rounds-sheet.user.js) |
+| `consult-oph` | 照會眼鏡猴：在照會紀錄頁免背景分頁直抓眼科 VA／IOP、EMR（門診與預約、`s/p` 手術去重、住院、歷史照會、Past Hx、Local Findings、過敏史）及住院／急診 Progress Note（含健保藥歷與院內眼藥水統一整理）；支援 PDF 摘要讀取、一鍵帶入歷史照會與附加摘要至可編輯欄位 | OPH | 照會紀錄頁（`NotifyOtherDoctor.aspx`）點右下角「🐵 照會眼鏡猴」 | [安裝](https://www.tampermonkey.net/script_installation.php#url=https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/consult-oph.user.js) |
 
 ### 自動執行型
 
@@ -46,6 +47,7 @@
 | 腳本 | 說明 | 適用範圍 | 使用方式 | 安裝連結 |
 |------|------|----------|----------|----------|
 | `admission-note-filler` | 自動入摘工具：自動填入紀錄各欄位（主訴、病史、身體診察等），並帶入檢驗結果。產出模板與撰寫規則見 [Admission Note 模板與規則](./scripts/template/admission-note-template.md) | 通用 | 開啟入院紀錄頁面，點擊右下角 🏥 浮動按鈕，貼入筆記後點擊「填入入院紀錄」 | [安裝](https://www.tampermonkey.net/script_installation.php#url=https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/admission-note-filler.user.js) |
+| `admission-note-filler-oph` | 眼科版入院紀錄助手（整合 `consult-oph` 分層資料擷取：VA／IOP、門診與預約、`s/p` 手術、住院、照會、Local Findings、眼藥水、Progress Note 與可選 AxL 量測查詢）；提供公版與可自訂各欄位 `{{變數}}`／寫入模式的模板引擎（支援匯出／匯入 JSON）、可選套用個人院內範本片語、自動偵測或自訂 R／VS 員編、可選 AI 指令匯出與 Admission day 自動帶入 | OPH | 入院紀錄頁點右下角「🐵 入摘眼鏡猴」，在「📊 擷取資料」檢視並挑選來源，於「📝 模板填入」選公版或個人模板預覽並寫入；模板與院內範本設定在「⚙ 模板與設定」管理 | [安裝](https://www.tampermonkey.net/script_installation.php#url=https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/admission-note-filler-oph.user.js) |
 | `discharge-note-filler` | 自動出摘工具：自動填入出院病摘各欄位（出院診斷、住院治療經過、併發症等），並帶入檢驗結果。所需筆記格式見 [Primary Note 格式範本](./scripts/template/primary-note-format.md)；眼科病房建議改用下表的 `discharge-note-filler-oph`（免貼筆記、一鍵完成） | 通用 | 開啟出院病摘頁面，點擊右下角 📄 浮動按鈕，貼入筆記後點擊「填入出院病摘」 | [安裝](https://www.tampermonkey.net/script_installation.php#url=https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/discharge-note-filler.user.js) |
 | `discharge-note-filler-oph` | 眼科版出院病摘一鍵出摘（Tampermonkey 顯示名稱 `NTUH Discharge Note Filler(OPH ver)`，與通用版 `discharge-note-filler` 各自獨立、可並存）：雙擊即完成「欄位預填（空白才寫）、入院紀錄 Ditto 檢查紀錄／影像報告、PAP 取病程 Assessment、R/VS 員編（WardSetVSRS，出院/住院列優先）、檢驗報告開窗＋解析資料、出院預設值（有隔離醫囑則不按）」。面板只顯示結果，按下按鈕前不讀任何 ID | OPH | 出院病摘頁右下角 📄 → 雙擊「🖱️ 雙擊自動填入出院病摘」；過程會有數次整頁重載，勿中途手動點擊 | [安裝](https://www.tampermonkey.net/script_installation.php#url=https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/discharge-note-filler-oph.user.js) |
 | `progress-note-filler` | 從 Primary note 一鍵自動填入 Progress Note / Weekly Summary / Duty Note（自動新增表單、貼上、暫存），並整合背景抓取的病人資料面板（各區塊標題可點跳轉對應頁面）。所需筆記格式見 [Primary Note 格式範本](./scripts/template/primary-note-format.md) | 通用 | 病程紀錄頁點右下角 📋；先在左上筆記區建立 Primary note，即可一鍵今日更新／填入 progress／Weekly／Duty note；「抓取全部data」整理 vitals、管路、照會、飲食、交班筆記、護理紀錄、影像、Rx、Abx、Lab，各區塊標題可點跳頁；「匯出到交班單」逐一收集病人，再下載橫向 A4 的 Excel，每人一頁；面板上方「✂️ Procedure」頁籤可切到 procedure-note-filler 的面板（需另裝該腳本，未安裝只提示不報錯）；模板下拉下方的「📥 Ditto admission note」不需 Primary note，直接取入院紀錄（臆斷→Problem、O:→Assessment、最底下的 P:→Plan）新增 progress 貼入 PAP 後按確認 | [安裝](https://www.tampermonkey.net/script_installation.php#url=https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/scripts/progress-note-filler.user.js) |
@@ -59,6 +61,7 @@
 | `goto-nursing-handover` | 新開分頁跳轉到該病人的「護理交班」頁面 | 通用 | Portal 病人專屬頁面（TPR、病程、處方、診療等） | [raw](https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/bookmarklets/goto-nursing-handover.js) |
 | `goto-nursing-notes` | 新開分頁跳轉到該病人的「護理紀錄」頁面 | 通用 | Portal 病人專屬頁面（TPR、病程、處方、診療等） | [raw](https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/bookmarklets/goto-nursing-notes.js) |
 | `goto-emergency` | 新開分頁跳轉到「急診」頁面 | 通用 | Portal 任一網域 | [raw](https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/bookmarklets/goto-emergency.js) |
+| `goto-emr-from-er` | 從急診頁面網址或頁面連結取得 Session 和 PersonID，在新分頁開啟電子病歷 | 通用 | 台大急診系統病人頁面 | [raw](https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/bookmarklets/goto-emr-from-er.js) |
 | `renew-orders` | 勾選目前全部 orders，隔離部分自動選擇繼續隔離 | 通用 | Portal renew 頁面 | [raw](https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/bookmarklets/renew-orders.js) |
 | `login-express` | 1. 首次使用：填寫帳號與密碼，工具會保存 Portal 處理後的雜湊密碼，辨識驗證碼並完成登入；2. 快速登入：後續登入時直接使用已儲存的登入資訊，辨識驗證碼並完成登入；3. 清除資訊：在驗證碼欄輸入 `remove` 後執行，即可刪除已保存的登入資訊。 | 通用 | Portal 登入頁面（Login.aspx） | [raw](https://github.com/Twb06/NTUH-helper/raw/refs/heads/main/bookmarklets/login-express.js) |
 
@@ -91,139 +94,99 @@
 
 安裝步驟見下方 [安裝指南](#安裝指南)（六個步驟，約 3 分鐘）。
 
-## 方法二：DevTools Snippet（建議：醫院環境）
+## 方法二：DevTools Snippet（醫院／受管理環境）
 
-**不需安裝任何擴充功能**，貼進瀏覽器內建的開發者工具即可使用。
+不需安裝任何擴充功能，直接使用瀏覽器內建開發者工具執行：
 
-### 使用方式
+1. 在目標頁面按 **F12** 開啟 DevTools，切到 **Sources → Snippets**（左側 `>>` 可展開）
+2. 按 **＋ New snippet** 命名，從 **[`devtools-latest` Release](https://github.com/Twb06/NTUH-helper/releases/tag/devtools-latest)** 下載對應 `{script-name}.devtools.js` 並完整貼上
+3. 之後在該頁面點選 snippet → **Ctrl + Enter** 執行
 
-1. 在目標頁面按 **F12** 開啟 DevTools
-2. 切到 **Sources → Snippets**（左側 `>>` 可展開）
-3. 按 **＋ New snippet**，命名（例如 `diag`），把 `scripts/devtools-snippets/{script-name}.devtools.js` **整個內容貼進去**
-4. 之後在該頁面只要點擊 snippet → **Ctrl + Enter** 執行（不必重新貼上）
+> Snippet 不會自動啟動：每次開新分頁、重新整理或換頁都需再按一次 `Ctrl + Enter`（內容保存在瀏覽器設定內，除非無痕模式或公用電腦還原，否則不必重新貼上）。需要一次管理多支腳本請用下方 **Snippet 管理器**；需要開頁自動執行請改用 **方法三 Local Overrides**。
 
-### ⚠ 每次開新分頁／重新載入都要再做一次
-
-- **Snippet 不會自動執行**（這是瀏覽器本身的限制，不是本專案的問題）：每次頁面載入——**開新分頁、重新整理、換病人、換頁籤**——都要**再手動按一次** `Ctrl + Enter`。
-- 是「再執行一次」，不是「重新貼一次」：snippet 內容存在瀏覽器設定內，**DevTools 關掉再開、瀏覽器重開通常仍在**；但在**無痕模式、公用電腦、瀏覽器設定被清除或還原**時會消失，需要重新貼上。
-- 想一次跑多支腳本 → 用下方 **Snippet 管理器**；想**完全不必手動** → 用 **方法三 Local Overrides**（文末）。
-
-### 單檔清單（CI 自動同步）
+### 單檔清單（`devtools-latest` Release）
 
 <!-- DEVTOOLS-SYNC:START -->
-> 以下內容由 CI 依 `scripts/devtools-snippets/manifest.json` 自動產生（共 27 支、合計約 1528.4 KB），請勿手動編輯本區塊。
+> 以下連結指向 [`devtools-latest` Release](https://github.com/Twb06/NTUH-helper/releases/tag/devtools-latest)（對應 `main` 分支，共 24 支、合計約 4682.5 KB）。
 
 | 單檔 | 大小 | 跨來源限制 |
 |---|---|---|
-| [`NTUH-diagcertificate-filler-oph.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/NTUH-diagcertificate-filler-oph.devtools.js) | 93.8 KB | — |
-| [`NTUH-diagcertificate-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/NTUH-diagcertificate-filler.devtools.js) | 120 KB | ⚠ github.com, raw.githubusercontent.com |
-| [`admission-note-filler-oph.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/admission-note-filler-oph.devtools.js) | 99.4 KB | — |
-| [`admission-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/admission-note-filler.devtools.js) | 19.5 KB | — |
-| [`autoext.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/autoext.devtools.js) | 19.6 KB | — |
-| [`chart-medication.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/chart-medication.devtools.js) | 23.5 KB | — |
-| [`check-pending-confirmation.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/check-pending-confirmation.devtools.js) | 21 KB | — |
-| [`discharge-note-filler-oph.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/discharge-note-filler-oph.devtools.js) | 91.9 KB | — |
-| [`discharge-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/discharge-note-filler.devtools.js) | 19.2 KB | — |
-| [`lab-summary.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/lab-summary.devtools.js) | 116.5 KB | — |
-| [`login-helper.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/login-helper.devtools.js) | 28 KB | — |
-| [`login-ocr.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/login-ocr.devtools.js) | 28 KB | — |
-| [`morning-briefing.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/morning-briefing.devtools.js) | 68.5 KB | — |
-| [`notify-record-tab.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/notify-record-tab.devtools.js) | 5.3 KB | — |
-| [`op-automation.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/op-automation.devtools.js) | 68.5 KB | — |
-| [`pacs-downloader.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/pacs-downloader.devtools.js) | 52.8 KB | ⚠ * |
-| [`patient-sync-disable.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/patient-sync-disable.devtools.js) | 5.2 KB | — |
-| [`prescription-viewer.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/prescription-viewer.devtools.js) | 15.7 KB | — |
-| [`procedure-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/procedure-note-filler.devtools.js) | 120.7 KB | — |
-| [`progress-note-data-helper.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/progress-note-data-helper.devtools.js) | 71 KB | — |
-| [`progress-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/progress-note-filler.devtools.js) | 142.2 KB | — |
-| [`rehab-forms.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/rehab-forms.devtools.js) | 30.2 KB | ⚠ eformaw.ntuh.gov.tw |
-| [`rounds-sheet.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/rounds-sheet.devtools.js) | 119.6 KB | — |
-| [`today-consultation-query.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/today-consultation-query.devtools.js) | 14.3 KB | — |
-| [`uro-performance.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/uro-performance.devtools.js) | 39.7 KB | — |
-| [`weekend-progress.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/weekend-progress.devtools.js) | 73.1 KB | ⚠ ehisaw.ntuh.gov.tw |
-| [`zero-performance.devtools.js`](https://github.com/Twb06/NTUH-helper/blob/main/scripts/devtools-snippets/zero-performance.devtools.js) | 21.2 KB | — |
-
-**在 DevTools 模式下會失去跨來源功能的腳本（4 支）**：
-
-- `NTUH-diagcertificate-filler`（跨來源網域：github.com, raw.githubusercontent.com）
-- `pacs-downloader`（跨來源網域：*）
-- `rehab-forms`（跨來源網域：eformaw.ntuh.gov.tw）
-- `weekend-progress`（跨來源網域：ehisaw.ntuh.gov.tw）
-
-> 這些腳本在 DevTools 模式會跳過該部分功能並於畫面提示；若必須使用，請改用 Tampermonkey 模式。
+| [`admission-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/admission-note-filler.devtools.js) | 21.7 KB | — |
+| [`chart-medication.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/chart-medication.devtools.js) | 25.8 KB | — |
+| [`consult-oph.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/consult-oph.devtools.js) | 1697.2 KB | ⚠ ehisaw.ntuh.gov.tw, hchehisaw.ntuh.gov.tw |
+| [`discharge-note-filler-oph.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/discharge-note-filler-oph.devtools.js) | 117.4 KB | — |
+| [`discharge-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/discharge-note-filler.devtools.js) | 21.5 KB | — |
+| [`lab-summary.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/lab-summary.devtools.js) | 118.8 KB | — |
+| [`login-helper.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/login-helper.devtools.js) | 30.3 KB | — |
+| [`login-ocr.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/login-ocr.devtools.js) | 30.3 KB | — |
+| [`morning-briefing.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/morning-briefing.devtools.js) | 121.3 KB | — |
+| [`notify-record-tab.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/notify-record-tab.devtools.js) | 7.6 KB | — |
+| [`NTUH-diagcertificate-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/NTUH-diagcertificate-filler.devtools.js) | 1520.3 KB | ⚠ hchihisaw.ntuh.gov.tw, ihisaw.ntuh.gov.tw |
+| [`op-automation.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/op-automation.devtools.js) | 70.7 KB | — |
+| [`pacs-downloader.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/pacs-downloader.devtools.js) | 55.1 KB | ⚠ * |
+| [`patient-sync-disable.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/patient-sync-disable.devtools.js) | 7.4 KB | — |
+| [`prescription-viewer.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/prescription-viewer.devtools.js) | 18.3 KB | — |
+| [`procedure-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/procedure-note-filler.devtools.js) | 123 KB | — |
+| [`progress-note-data-helper.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/progress-note-data-helper.devtools.js) | 99.4 KB | — |
+| [`progress-note-filler.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/progress-note-filler.devtools.js) | 197 KB | — |
+| [`rehab-forms.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/rehab-forms.devtools.js) | 32.4 KB | ⚠ eformaw.ntuh.gov.tw, hchhisaw.ntuh.gov.tw |
+| [`rounds-sheet.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/rounds-sheet.devtools.js) | 199.2 KB | — |
+| [`today-consultation-query.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/today-consultation-query.devtools.js) | 16.6 KB | — |
+| [`uro-performance.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/uro-performance.devtools.js) | 42 KB | — |
+| [`weekend-progress.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/weekend-progress.devtools.js) | 85.7 KB | ⚠ ehisaw.ntuh.gov.tw |
+| [`zero-performance.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/zero-performance.devtools.js) | 23.5 KB | — |
 <!-- DEVTOOLS-SYNC:END -->
 
-### 已知限制
+### 跨來源功能限制
 
-以下腳本在 DevTools 模式下會失去跨來源功能，但**其餘功能照常運作**（腳本會跳過該部分並在畫面提示）：
+DevTools 模式以 `fetch` 實作 `GM_xmlhttpRequest`，下列 5 支腳本的跨來源功能會被 CORS 阻擋；若必須使用該功能，請改用 Tampermonkey：
 
-| 腳本 | 受影響功能 |
-|---|---|
-| `NTUH-diagcertificate-filler` | 手術同意書清單與 PDF 疾病名稱（術名仍由手術排程表帶入） |
-| `pacs-downloader` | PACS 跨站下載 |
-| `rehab-forms` | 復健表單資料 |
-| `weekend-progress` | 假日病程所需的部分外部資料 |
+| 腳本 | 受影響功能 | 其餘功能 |
+|---|---|---|
+| `consult-oph` | 跨網域（`ehisaw`／`hchehisaw`）抓取急診病歷與急診 Progress Note | 門診、住院、VA／IOP、照會等照常運作 |
+| `NTUH-diagcertificate-filler` | 跨網域（`ihisaw`／`hchihisaw`）查詢手術同意書與解析 PDF 參考病名 | 術名仍可由手術排程表帶入 |
+| `pacs-downloader` | 跨網域影像／原生 ZIP 下載 | 同源下載與 Viewer／Canvas 備援照常運作 |
+| `rehab-forms` | 跨網域（`eformaw`）擷取復健治療師電子表單 | 核心功能即跨站抓取，建議改用 Tampermonkey |
+| `weekend-progress` | 病房列表背景抓取 `ehisaw` 主治班表 | 手動開過排班頁記下班表後，其餘預寫／確認／複製功能照常運作 |
 
-### 可以自動執行嗎？
+### Snippet 管理器（整合所有單檔）
 
-**Snippet 本身沒有自動執行機制**：每次頁面載入都要手動執行一次（點 snippet → `Ctrl + Enter`）。若不想每次手動，用文末的**方法三**。
+[`_manager.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/_manager.devtools.js) 將全部單檔打包成一支，提供浮動管理面板（狀態存於該網域 `localStorage`）：
 
-### Snippet 管理器（統整所有腳本）
+- 個別啟用／停用、單支執行、批次執行與全部啟用／停用
+- **僅執行符合目前網址的腳本（依 `@match`）**：預設啟用，避免在非目標頁誤執行
+- **開頁自動執行**：僅在自動注入情境（方法三 Local Overrides）下於頁面載入 1.2 秒後自動執行
+- **記住目前設定，最小化管理器視窗**：勾選後縮成左下角 `🧩` 懸浮按鈕，下次載入不再自動彈出大視窗
+- **同源子視窗自動注入**：透過 `window.open` 開啟同源彈窗（例如 `DWHistoricalLabReport.aspx`）時，自動注入符合該頁 `@match` 的啟用中腳本
 
-`scripts/devtools-snippets/_manager.devtools.js`（由 CI 產生）把**所有單檔打包成一支**，提供浮動面板：
+> 只需一兩支腳本時，直接貼個別單檔即可（檔案較小）。
 
-- 列出全部腳本，可**個別啟用／停用**（狀態記在 `localStorage`，同網域下次開啟仍在）
-- 「▶ 執行啟用中的腳本」一次跑完；每個項目也可單獨執行
-- 「全部啟用／全部停用」快速切換
-- 「**開頁自動執行**」開關：**只在自動注入情境有效**（方法三 Local Overrides；見下節）。手動執行 snippet 時不會自動跑，仍須按「▶ 執行啟用中」
+## 方法三：DevTools Local Overrides（設定一次、開頁自動執行）
 
-> 使用方式與單檔相同（貼一次、之後 `Ctrl+Enter`）；因為 snippet 無法自動啟動，仍需在開頁後手動執行一次。若只要一兩支腳本，建議直接用個別單檔而不必載入管理器（檔案較小）。
+透過瀏覽器 Local Overrides 將 [`_manager.devtools.js`](https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/_manager.devtools.js) 注入站台共用腳本，並勾選「開頁自動執行」與「最小化管理器視窗」，即可免擴充、開頁自動執行。
 
-## 方法三：DevTools Local Overrides（一次性設定、開頁自動執行）
+### 一鍵啟動與自動建置腳本（建議）
 
-**這是「設定一次就解決」的第三種方式**：把腳本掛進瀏覽器對該網域的回應覆寫，之後**每次開啟頁面就自動載入並執行**，不必再按任何按鍵。
+[`tools/his-auto/`](./tools/his-auto/) 提供可攜式啟動與自動更新腳本（不含任何院內原始檔，首次執行時於使用者本機自動抓取院內 `mainmenu.js` 並合併最新版 `_manager.devtools.js` 建立 `Overrides/`）：
 
-### 可以搭配 `_manager` 嗎？可以，而且這是最推薦的組合
+- **Windows**：下載 [`portal.bat`](./tools/his-auto/portal.bat)、[`update.bat`](./tools/his-auto/update.bat)、[`readme.txt`](./tools/his-auto/readme.txt) 至固定資料夾 → 雙擊 `portal.bat` 自動建置 `Overrides/` 並開啟專用 Chrome（附帶 DevTools）。之後每次啟動會自動檢查更新，亦可雙擊 `update.bat` 手動更新。
+- **macOS**：下載 [`portal.command`](./tools/his-auto/portal.command)、[`update.sh`](./tools/his-auto/update.sh)、[`readme.txt`](./tools/his-auto/readme.txt) 至固定資料夾 → 首次執行 `chmod +x portal.command update.sh`，之後雙擊 `portal.command` 啟動（手動更新執行 `bash update.sh`）。
+- **首次綁定（僅一次）**：在自動開啟的 DevTools 切到 **Sources → Overrides → Select folder for overrides** 選取同目錄的 `Overrides` 並允許權限、確認勾選 **Enable Local Overrides**；登入 HIS 後於管理器勾選要啟用的腳本與下方三個選項即可。
 
-`_manager.devtools.js` 只是一段普通 JavaScript，透過 Local Overrides 自動注入時：
+### 手動設定步驟
 
-1. 每次頁面載入，管理器會**自動被執行**（不再需要手動按）
-2. 面板會照你上次的設定**自動執行所有「啟用中」的腳本**
-3. 若面板中的「**開頁自動執行**」已勾選，管理器會在頁面載入完成後 **1.2 秒自動跑完**這批腳本 —— 連一次點擊都不需要
+1. **建立資料夾**：在本機建立固定資料夾（例如 `C:\ntuh-overrides`）
+2. **啟用覆寫**：在目標網站按 **F12** → **Sources → Overrides** → **Select folder for overrides** 選取該資料夾 → 點「允許」，確認勾選 **Enable Local Overrides**
+3. **覆寫共用腳本**：在 **Sources → Page** 找到各頁都會載入的共用 JS（例如 `hisaw.ntuh.gov.tw/WebApplication/scripts/mainmenu.js`）→ 右鍵 **Save for overrides**
+4. **附加管理器**：在覆寫檔尾端貼上 `_manager.devtools.js`（保留原本程式碼）並存檔
+5. **完成首次設定**：重新載入頁面，於面板勾選要啟用的腳本，並勾選「僅執行符合目前網址的腳本」「開頁自動執行」「記住目前設定，最小化管理器視窗」
 
-換句話說：**Local Overrides ＋ `_manager`（勾選開頁自動執行）＝ 免擴充、免手動的一次性方案**。
+### 注意事項
 
-### 詳細設定步驟
-
-1. **準備資料夾**：在本機建立一個專用資料夾（例如 `C:\ntuh-overrides`），**不要**放在會被同步或清理的位置
-2. **開啟覆寫功能**：在目標網站頁面按 **F12** → **Sources** → 左側 **Overrides** 分頁 → **Select folder for overrides** → 選擇步驟 1 的資料夾 → 瀏覽器詢問權限時按 **允許**
-3. **選擇要覆寫的檔案**（兩種做法，選一）：
-   - **做法 A（較簡單）**：在 **Sources → Page** 中找到該網站**每一頁都會載入**的 JS 檔（例如共用的 jQuery／站台共用腳本）→ 右鍵 → **Save for overrides** → 該檔案會出現在 Overrides 分頁
-   - **做法 B（若找不到共用 JS）**：對**頁面本身（HTML 文件）**右鍵 → **Save for overrides** → 在覆寫的 HTML 中 `</body>` 前插入一行
-     `<script src="https://<該站網域>/ntuh-manager.js"></script>`，並在 Overrides 分頁建立對應路徑的檔案 `ntuh-manager.js`，內容貼上 `_manager.devtools.js`
-4. **貼上腳本**：打開該覆寫檔案，把 `scripts/devtools-snippets/_manager.devtools.js` 的內容**貼到檔案最後面**（原本的程式碼保留），存檔
-5. **啟用**：確認 Overrides 分頁的 **Enable Local Overrides** 已勾選
-6. **設定自動執行**：重新載入頁面一次 → 右下角出現管理器面板 → **勾選「開頁自動執行」**（狀態存於該網域的 `localStorage`），並用 checkbox 決定哪些腳本要啟用
-7. **之後**：每次開啟該網域頁面（含換頁、新分頁），管理器與啟用中的腳本都會**自動執行**
-
-### 範例：一次涵蓋整個網域的資料夾結構
-
-```
-C:\ntuh-overrides\
-└── hisaw.ntuh.gov.tw\
-    └── WebApplication\
-        └── Common\
-            └── site.js          ← 原始檔 ＋ 貼在結尾的 _manager 內容
-```
-
-### 注意事項與限制
-
-- **DevTools 需保持開啟**（可獨立視窗、並可縮到最小）：關閉 DevTools 後覆寫即停止生效
-- **每個網域要各自設定一次**：`hisaw`／`ihisaw`／`eformaw` 等不同主機需分別做
-- **每台電腦、每個瀏覽器 profile 都要重做**：覆寫設定不會跟著帳號同步
-- **院方更新網站時**：若被覆寫的檔案改名或改路徑，覆寫會失效，需要重新選檔
-- **跨來源限制同方法二**：`fetch` 仍受 CORS 限制，跨來源功能（如手術同意書查詢）無法使用
-- **政策風險**：覆寫頁面內容屬於較侵入性的操作，**請先確認院內資安／端點管理政策允許**；受管控的公用電腦可能停用 DevTools 或覆寫功能
+- **DevTools 需保持開啟**（可切為獨立視窗並縮到最小）：關閉 DevTools 後覆寫即暫停
+- **各網域需分別設定**：如 `ihisaw` 可在覆寫檔以 `<script>` 動態載入 `hisaw` 的覆寫腳本，避免重複維護大檔
+- **不跨裝置同步**：設定保存在本機瀏覽器 profile，院方若變更被覆寫的檔名需重新選檔
+- **跨來源限制同方法二**；使用前請確認符合院內資訊安全規範
 
 
 ## 環境需求
@@ -314,6 +277,7 @@ git checkout -b feature/your-script-name
 ### 4. 開發與提交
 
 - 腳本檔案統一放置於 `scripts/` 目錄下
+- 共用層模組放置於 `scripts/lib/` 目錄下，供多支腳本透過 `@require` 複用（如 `ntuh-asmx.js`、`ntuh-fetch.js`、`ntuh-emr.js`、`oph-clinical.js`、`lab-rules.js`、`news2.js`、`weight.js`、`handover-sheet.js`）
 - 檔名格式：`{script-name}.user.js`
 - 每支腳本的 UserScript metadata 區塊須加入以下兩行，讓 Tampermonkey 能自動追蹤更新：
   ```js
@@ -346,34 +310,33 @@ PR 中請同步更新 `README.md` 的「專案內容」表格，補上新腳本�
 |---|---|---|
 | `Lint JS` | `npm ci` → `npm run lint`（`scripts/**/*.js`，`scripts/devtools-snippets/` 已排除） | ✅ |
 | `Policy Checks` | `bash tools/policy-check.sh`：檢查每支 `scripts/*.user.js` 的 `@updateURL`／`@downloadURL` | ✅ |
-| `build-devtools` | 回歸測試 → 建置單檔 → 建置管理器 → 同步 README → 靜態稽核 → 無頭 Chrome 實跑 → 自足性／語法檢核 → 提交回 repo | 需前兩者通過 |
-| `build-devtools-ungated` | 關卡未通過時的**備援產物**：只建置＋稽核＋實跑，**不上傳正式 artifact、永不 commit** | 僅在關卡失敗時執行 |
+| `build-devtools` | 回歸測試 → 建置單檔 → 建置管理器 → 靜態稽核 → 無頭 Chrome 實跑 → 自足性／語法檢核 → 發布至 `devtools-latest` Release（僅 `main`） | 需前兩者通過 |
+| `build-devtools-ungated` | 關卡未通過時的**備援產物**：只建置＋稽核＋實跑，**不上傳正式 artifact、永不發布 Release** | 僅在關卡失敗時執行 |
 
 ### 兩個 artifact 的差別
 
-| Artifact | 何時產生 | 是否已自動提交回 main |
+| Artifact | 何時產生 | 是否自動發布至 `devtools-latest` Release |
 |---|---|---|
-| **`devtools-snippets`**（正式） | lint 與 policy **都通過** | ✅（僅 main 分支推送時） |
-| **`devtools-snippets-ungated`**（備援） | 任一關卡**失敗**時仍會產生 | ❌ **永不提交** |
+| **`devtools-snippets`**（正式） | lint 與 policy **都通過** | ✅（僅 `main` 分支推送時覆蓋更新） |
+| **`devtools-snippets-ungated`**（備援） | 任一關卡**失敗**時仍會產生 | ❌ **永不發布** |
 
-> 也就是說：**即使關卡沒過（例如 `pacs-downloader` 的既有 lint 錯誤尚未修復），你仍能從該次 run 下載 `devtools-snippets-ungated` 取得最新單檔**；但 main 不會收到未經審核的提交，真正的「合格產物」仍以關卡通過為前提。
+> 也就是說：**即使關卡沒過（例如 `pacs-downloader` 的既有 lint 錯誤尚未修復），你仍能從該次 run 下載 `devtools-snippets-ungated` 取得最新單檔**；但 `devtools-latest` Release 不會收到未經審核的產物，真正的「合格產物」仍以關卡通過為前提。
 
-> ℹ️ 觸發路徑為 `**/*.js`（排除 `scripts/devtools-snippets/**`）。自動提交的訊息含 `[skip ci]`，不會造成重複觸發。
+> ℹ️ 觸發路徑為 `**/*.js`（排除 `scripts/devtools-snippets/**`），並設有 `concurrency` 排隊保護（`cancel-in-progress: false`）。CI 不會自動 commit 回 `main`，因此 git 歷史不會因產物膨脹，也不會造成本機 `git pull` 衝突。
 
 ## DevTools Snippets 自動產生（開發者注意事項）
 
-`scripts/devtools-snippets/` 內的 `*.devtools.js` 由 CI **全自動產生**，流程如下：
+DevTools 單檔（`*.devtools.js`）與管理器（`_manager.devtools.js`）由 CI **全自動產生並發布至 [`devtools-latest` Release](https://github.com/Twb06/NTUH-helper/releases/tag/devtools-latest)**，流程如下：
 
 ```
 修改 scripts/*.user.js → push
   → node tools/test-diagcertificate.js（回歸測試）
   → node tools/build-devtools-inject.js --all（重建全部單檔 + manifest.json）
   → node tools/build-snippet-manager.js（重建管理器）
-  → node tools/sync-readme-devtools.js（重寫本 README 的單檔清單）
   → node tools/audit-snippets.js（靜態稽核）
   → node tools/smoke-devtools.js（無頭 Chrome 逐支實跑）
-  → 檢核：不得殘留 @require、逐檔 node --check
-  → 自動 commit & push 回 scripts/devtools-snippets/ 與 README.md（訊息含 [skip ci]）
+  → 檢核：不得殘留 // @require、逐檔 node --check
+  → 僅 main：透過 gh release 覆蓋更新 devtools-latest Release（--clobber，不進 git 歷史）
   → 同步上傳 artifact「devtools-snippets」
 ```
 
@@ -394,8 +357,8 @@ node tools/smoke-devtools.js --fixture tools/fixtures/his-op-schedule.html --onl
 
 ### 開發者請注意
 
-- **不要手動編輯或 commit `scripts/devtools-snippets/`**：會被下一次 CI 覆蓋；改動一律從 `scripts/*.user.js` 下手。
-- **不必在 PR 內附上單檔**：push 到 `main` 後由 workflow 自動提交，無需人工介入。
+- **不要手動編輯或 commit `scripts/devtools-snippets/`**：產物不納入 git 追蹤，由 CI 建置後直接發布到 `devtools-latest` Release；改動一律從 `scripts/*.user.js` 下手。
+- **不必在 PR 內附上單檔**：push 到 `main` 後由 workflow 自動更新 Release，無需人工介入。
 - **新增或修改腳本時，請確保沒有 GM API 時仍能運作**：
   - 可用相容層替代：`GM_getValue/setValue/deleteValue`（→ localStorage）、`GM_addValueChangeListener`（→ CustomEvent）、`GM_openInTab`（→ window.open）、**同源** `GM_xmlhttpRequest`（→ fetch）
   - **無法替代**：**跨來源** `GM_xmlhttpRequest`（受 CORS 限制）、`GM_getResourceText` 的外部資源

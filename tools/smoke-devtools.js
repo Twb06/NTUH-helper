@@ -26,6 +26,7 @@ const TIMEOUT_MS = Number(opt('--timeout', '20000'));
 // 判定為「框架／產物本身」的致命錯誤；其餘視為頁面情境差異（僅回報不判定失敗）
 const FATAL_PATTERNS = [
     /GM_[A-Za-z]+ is not defined/,
+    /(NTUH[A-Za-z0-9]+|pdfjsLib) is not defined/,
     /__NTUH_DEVTOOLS_SHIM__/,
     /SyntaxError/,
     /Illegal invocation/,
@@ -228,6 +229,7 @@ async function main() {
                 evaluateError = error.message;
             }
             let shimOk = true;
+            const extraFatal = [];
             if (name.startsWith('_manager')) {
                 const apiOk = await cdp.send('Runtime.evaluate', {
                     expression: '!!(window.__NTUH_SNIPPET_MANAGER__ && window.__NTUH_SNIPPET_MANAGER__.registry.length)',
@@ -236,8 +238,8 @@ async function main() {
                 const panelOk = await cdp.send('Runtime.evaluate', {
                     expression: "!!document.getElementById('ntuh-snippet-manager')", returnByValue: true
                 }, session).then(result => result.result?.value === true).catch(() => false);
-                if (!apiOk) fatal.push('管理器 API 未匯出或 registry 為空');
-                if (!panelOk) fatal.push('管理器面板未建立');
+                if (!apiOk) extraFatal.push('管理器 API 未匯出或 registry 為空');
+                if (!panelOk) extraFatal.push('管理器面板未建立');
                 // 實際跑一支打包腳本，確認相容層可被載入
                 await cdp.send('Runtime.evaluate', {
                     expression: "(() => { const item = window.__NTUH_SNIPPET_MANAGER__.registry[0]; try { new Function(item.code)(); } catch (e) { } return item.label; })()",
@@ -254,6 +256,7 @@ async function main() {
 
             const messages = [...new Set([...(evaluateError ? [evaluateError] : []), ...collected])];
             const { fatal, other } = classify(messages);
+            fatal.push(...extraFatal);
             if (!shimOk) fatal.push('相容層未載入（__NTUH_DEVTOOLS_SHIM__ 非 true）');
             results.push({ name, shimOk, fatal, other });
         }

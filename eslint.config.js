@@ -3,7 +3,7 @@ const globals = require('globals');
 
 module.exports = [
     // 原 .eslintignore
-    { ignores: ['scripts/vendor/**', 'bookmarklets/**', 'node_modules/**'] },
+    { ignores: ['scripts/vendor/**', 'scripts/devtools-snippets/**', 'bookmarklets/**', 'node_modules/**'] },
     {
         files: ['**/*.js'],
         languageOptions: {

@@ -13,6 +13,7 @@ let scheduleFixture = [];
 const readinessObservers = [];
 const documentMock = {
     cookie: '',
+    addEventListener() {},
     getElementById: id => elements.get(id) || null,
     querySelector: () => null,
     querySelectorAll: selector => selector.includes('op-rows-container') ? opRows : selector.includes('dgOpScheduleData') ? scheduleFixture : []
@@ -279,6 +280,57 @@ const ops = [
     assert.equal(context.added[0].date, '2026/09/10');
     assert.equal(context.added[1].date, '2026/09/12');
     assert.equal(elements.get('ntuh-diag-run').disabled, false);
+    const pendingRow = emgRow('2026/10/01 08:00', '', '返家');
+    const statusSelector = '#NTUHWeb1_gvwStatusHistory tr.tableText, #NTUHWeb1_gvwStatusHistory tr.tableText2';
+    const oldStatus = {
+        className: 'tableText',
+        querySelector: selector => span(selector.includes('lbnDiagnosisCode') ? '核准離部' : '2026/09/20 14:45')
+    };
+    const approvedStatus = {
+        className: 'tableText',
+        querySelector: selector => span(selector.includes('lbnDiagnosisCode') ? '核准離部' : '2026/10/01 12:30')
+    };
+    let statusRows = [oldStatus];
+    let nextStatus = approvedStatus;
+    let detailClicks = 0;
+    const readPendingField = pendingRow.querySelector;
+    pendingRow.querySelector = selector => selector.includes('lblEmgAccountID') ? {
+        click() {
+            detailClicks += 1;
+            queueMicrotask(() => {
+                statusRows = [{ ...nextStatus }];
+                readinessObservers.at(-1).callback();
+            });
+        }
+    } : readPendingField(selector);
+    documentMock.querySelectorAll = selector => selector === statusSelector ? statusRows : [];
+    documentMock.querySelector = selector => selector === '#NTUHWeb1_gvwStatusHistory tr.tableText' ? statusRows[0] : null;
+    table.querySelectorAll = () => [pendingRow];
+    elements.set('ntuh-diag-emg-leave-note', { hidden: true });
+    context.api.setMocks({ fetchInpatData: () => ({ inpatStartDate: '', timeline: [] }), fetchOpDataList: () => [] });
+    await context.api.autoDetectRecords();
+    assert.equal(detailClicks, 1, 'Open 查 for the ED encounter with no discharge time');
+    assert.equal(elements.get('ntuh-diag-emg-leave').value, '2026/10/01 12:30');
+    assert.equal(elements.get('ntuh-diag-emg-leave-note').hidden, false);
+    nextStatus = { className: 'tableText', querySelector: () => span('來診') };
+    await context.api.autoDetectRecords();
+    assert.equal(elements.get('ntuh-diag-emg-leave').value, '');
+    assert.equal(elements.get('ntuh-diag-emg-leave-note').hidden, true);
+    elements.set('ntuh-diag-discharge', { value: '' });
+    elements.set('NTUHWeb1_InstructionSetItem', { value: '', dispatchEvent: () => {} });
+    elements.set('NTUHWeb1_tbxEndDate', { value: '2026/10/01' });
+    context.api.setMocks({ sleep: async () => {} });
+    await context.api.runDiagFiller();
+    assert.match(elements.get('NTUHWeb1_InstructionSetItem').value, /08時00分至本院急診/);
+    assert.doesNotMatch(elements.get('NTUHWeb1_InstructionSetItem').value, /離院/);
+    assert.equal(elements.get('NTUHWeb1_tbxEndDate').value, '');
+    table.querySelectorAll = () => emgRows;
+    await context.api.autoDetectRecords();
+    assert.equal(detailClicks, 3, 'An actual ED discharge time does not require opening 查');
+    assert.equal(elements.get('ntuh-diag-emg-leave').value, '2026/10/01 12:00');
+    assert.equal(elements.get('ntuh-diag-emg-leave-note').hidden, true);
+    documentMock.querySelectorAll = () => [];
+    documentMock.querySelector = () => null;
     let saveClicks = 0;
     elements.set('NTUHWeb1_btnSaveTemp', { click: () => { saveClicks += 1; } });
     elements.set('ntuh-diag-discharge', { value: '2026/09/12' });
@@ -372,6 +424,48 @@ const ops = [
     assert(inpatWithOpd.indexOf('出院') < inpatWithOpd.indexOf('出院後於'), '回診 statement follows the discharge event');
     assert(!inpatWithOpd.includes('出院後宜於門診持續追蹤治療'), 'Explicit 回診 replaces the generic post-discharge closing');
     assert(inpatWithOpd.endsWith('宜於門診持續追蹤治療。'), 'Closing still ends with the follow-up sentence');
+
+    // ── 出院後回診：多個門診日合併成一句，不逐日重複「出院後於…」─────────
+    const multiPostDischarge = context.api.buildText({
+        hasInpat: true, hasOpd: true, hasOp: true, hasEmg: false,
+        opdDates: ['2026/09/01', '2026/09/20', '2026/10/01', '2026/10/15'], opdStartDate: '2026/09/01',
+        inpat: { inpatStartDate: '2026/09/10', timeline: [{ bed: '08C', start: '2026/09/10', end: '2026/09/16', dept: '眼科', acct: 'a' }] },
+        emg: { arrivalDT: '', leaveDT: '' }, dept: '眼科',
+        opEvents: [{ date: '2026/09/12', name: '白內障' }], feeEvents: [], dischargeDate: '2026/09/16'
+    });
+    assert.equal((multiPostDischarge.match(/出院後於/g) || []).length, 1,
+        'Several post-discharge visits must not repeat 出院後於 once per visit');
+    assert.equal((multiPostDischarge.match(/門診追蹤/g) || []).length, 1,
+        'Pre-discharge visits stay one merged segment even with several post-discharge visits');
+    assert(multiPostDischarge.includes('出院後於西元2026年09月20日、10月01日、10月15日回診'),
+        'Post-discharge visits are listed once, comma-separated inside a single sentence');
+
+    // ── 無住院：結尾也必須有「宜於門診持續追蹤治療。」──────────────────
+    const followUpClosing = '，宜於門診持續追蹤治療。';
+    const opdOnly = context.api.buildText({
+        hasInpat: false, hasOpd: true, hasOp: false, hasEmg: false,
+        opdDates: ['2026/09/01', '2026/09/08'], opdStartDate: '2026/09/01',
+        inpat: { inpatStartDate: '', timeline: [] }, emg: { arrivalDT: '', leaveDT: '' },
+        dept: '眼科', opEvents: [], feeEvents: [], dischargeDate: ''
+    });
+    assert(opdOnly.endsWith(followUpClosing), 'Pure outpatient note closes with the follow-up sentence');
+    assert(!opdOnly.includes('出院後'), 'No admission must never mention 出院後');
+    const opOnly = context.api.buildText({
+        hasInpat: false, hasOpd: false, hasOp: true, hasEmg: false,
+        opdDates: [], opdStartDate: '',
+        inpat: { inpatStartDate: '', timeline: [] }, emg: { arrivalDT: '', leaveDT: '' },
+        dept: '眼科', opEvents: [{ date: '2026/09/15', name: '白內障' }], feeEvents: [], dischargeDate: ''
+    });
+    assert(opOnly.endsWith(followUpClosing), 'Outpatient surgery note closes with the follow-up sentence');
+    assert(interleaved.endsWith(followUpClosing), 'Mixed outpatient/surgery timeline keeps the closing sentence');
+    const emgOnly = context.api.buildText({
+        hasInpat: false, hasOpd: false, hasOp: false, hasEmg: true,
+        opdDates: [], opdStartDate: '',
+        inpat: { inpatStartDate: '', timeline: [] },
+        emg: { arrivalDT: '2026/09/05 20:10', leaveDT: '2026/09/06 03:00', leaveDate: '2026/09/06', disposition: '返家' },
+        dept: '眼科', opEvents: [], feeEvents: [], dischargeDate: ''
+    });
+    assert(emgOnly.endsWith(followUpClosing), 'ED-only note closes with the same follow-up sentence');
 
     // ── 住院：出院前門診也要依其他事件交錯（門診→手術→住院）────────────
     const inpatSplit = context.api.buildText({

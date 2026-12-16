@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NTUH DiagCertificate Filler
 // @namespace    http://tampermonkey.net/
-// @version      2.6.1
+// @version      2.7.0
 // @description  點擊 FAB 後自動擷取診斷書資料；背景解析手術同意書 PDF，依手術流水號配對並優先同主治醫師，確認後填入囑言。支援自費項目與常用字串。
 // @author       YT / Twb06 / WeiJyun9008
 // @match        https://hisaw.ntuh.gov.tw/WebApplication/Clinics/DiagCertificate*
@@ -692,13 +692,82 @@
         return `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;
     }
 
-    function waitForEl(selector, timeout = 10000) {
+    // 點輸入欄時在下方展開月曆：顯示當月（含星期）、選取日反白、左右箭頭切換月份。
+    // 仍可直接打字；打出合法日期時月曆會跳到該月並反白。
+    function attachDatePicker(input, host) {
+        const pad = n => String(n).padStart(2, '0');
+        const fmt = d => `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
+        const selected = () => {
+            const m = input.value.trim().match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
+            if (!m) return null;
+            const d = new Date(+m[1], +m[2] - 1, +m[3]);
+            return d.getMonth() === +m[2] - 1 ? d : null;
+        };
+        let viewY, viewM;
+
+        function render() {
+            const sel = selected();
+            const today = new Date();
+            const first = new Date(viewY, viewM, 1);
+            const days = new Date(viewY, viewM + 1, 0).getDate();
+            let html = `<div class="ntuh-cal-head"><button type="button" class="ntuh-cal-nav" data-step="-1" aria-label="上個月">‹</button>`
+                + `<span>${viewY} 年 ${viewM + 1} 月</span>`
+                + `<button type="button" class="ntuh-cal-nav" data-step="1" aria-label="下個月">›</button></div><div class="ntuh-cal-grid">`;
+            ['日', '一', '二', '三', '四', '五', '六'].forEach((w, i) => { html += `<div class="ntuh-cal-wd${i === 0 ? ' ntuh-cal-sun' : ''}">${w}</div>`; });
+            for (let i = 0; i < first.getDay(); i++) html += '<div></div>';
+            for (let d = 1; d <= days; d++) {
+                const cls = ['ntuh-cal-day'];
+                if (new Date(viewY, viewM, d).getDay() === 0) cls.push('ntuh-cal-sun');
+                if (today.getFullYear() === viewY && today.getMonth() === viewM && today.getDate() === d) cls.push('ntuh-cal-today');
+                if (sel && sel.getFullYear() === viewY && sel.getMonth() === viewM && sel.getDate() === d) cls.push('ntuh-cal-sel');
+                html += `<button type="button" class="${cls.join(' ')}" data-day="${d}">${d}</button>`;
+            }
+            host.innerHTML = html + '</div>';
+        }
+
+        function open() {
+            const base = selected() || new Date();
+            viewY = base.getFullYear(); viewM = base.getMonth();
+            render();
+            host.style.display = 'block';
+        }
+        const close = () => { host.style.display = 'none'; };
+
+        input.addEventListener('focus', open);
+        input.addEventListener('click', () => { if (host.style.display === 'none') open(); });
+        input.addEventListener('input', () => {
+            const d = selected();
+            if (d && host.style.display !== 'none') { viewY = d.getFullYear(); viewM = d.getMonth(); render(); }
+        });
+        input.addEventListener('keydown', e => { if (e.key === 'Escape' || e.key === 'Enter') close(); });
+        // mousedown 擋預設，避免點月曆時輸入欄失焦
+        host.addEventListener('mousedown', e => e.preventDefault());
+        host.addEventListener('click', e => {
+            const btn = e.target.closest('button');
+            if (!btn) return;
+            if (btn.dataset.step) {
+                const d = new Date(viewY, viewM + Number(btn.dataset.step), 1);
+                viewY = d.getFullYear(); viewM = d.getMonth();
+                render();
+            } else if (btn.dataset.day) {
+                input.value = fmt(new Date(viewY, viewM, Number(btn.dataset.day)));
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+                close();
+            }
+        });
+        document.addEventListener('mousedown', e => {
+            if (host.style.display !== 'none' && e.target !== input && !host.contains(e.target)) close();
+        });
+    }
+
+    function waitForEl(selector, timeout = 10000, accept = () => true) {
         return new Promise((resolve, reject) => {
             const check = () => {
                 const selectors = selector.split(',');
                 for (const sel of selectors) {
                     const el = document.querySelector(sel.trim());
-                    if (el) {
+                    if (el && accept(el)) {
                         if ((el.id && el.id.includes('Msg')) || el.className.includes('errorMsgText')) {
                             if (el.textContent.trim()) return el;
                         } else {
@@ -1272,6 +1341,34 @@
             : records[0] || empty;
     }
 
+    async function fetchEmgDataWithApproval(inpatStartDate = '') {
+        const emg = fetchEmgData(inpatStartDate);
+        if (!emg.arrivalDT || emg.leaveDT) return emg;
+
+        const table = document.getElementById('NTUHWeb1_gvwEmgHistory');
+        const row = table.querySelectorAll('tr.tableText, tr.tableText2')[0];
+        const details = row?.querySelector('a[id$="lblEmgAccountID"]');
+        if (!details) return emg;
+
+        const statusRows = '#NTUHWeb1_gvwStatusHistory tr.tableText, #NTUHWeb1_gvwStatusHistory tr.tableText2';
+        const previousRows = new Set(document.querySelectorAll(statusRows));
+        const loaded = waitForEl(statusRows, 8000, row => !previousRows.has(row)).catch(() => null);
+        simulateClick(details);
+        if (!await loaded) return emg;
+
+        const approvedRow = Array.from(document.querySelectorAll(statusRows)).reverse().find(row =>
+            !previousRows.has(row) &&
+            row.querySelector('span[id$="lbnDiagnosisCode"]')?.textContent.trim() === '核准離部');
+        const leaveDT = approvedRow?.querySelector('span[id$="EndDateStr"]')?.textContent.trim();
+        if (!leaveDT || !/^\d{4}[/-]\d{2}[/-]\d{2}\s+\d{2}:\d{2}$/.test(leaveDT)) return emg;
+        return { ...emg, leaveDT, leaveDate: leaveDT.substring(0, 10).replace(/-/g, '/'), usedApprovalTime: true };
+    }
+
+    function setEmgLeaveNote(usedApprovalTime) {
+        const note = document.getElementById('ntuh-diag-emg-leave-note');
+        if (note) note.hidden = !usedApprovalTime;
+    }
+
     function buildOpdText(dates, startDateStr, dept, calendar = 'gregorian') {
         if (!dates || dates.length === 0) return '';
         let filtered = dates;
@@ -1571,10 +1668,13 @@
         if (hasEmg && emg && emg.arrivalDT && !(hasInpat && fromEmg)) {
             const emgArrivalDateObj = parseDate(emg.arrivalDT);
             if (emgArrivalDateObj) {
+                const arrivalText = `於${formatDateTime(emg.arrivalDT)}至本院急診`;
+                const leaveText = emg.leaveDT
+                    ? `，經診斷治療及留院觀察後，於${formatDateTime(emg.leaveDT)}離院` : '';
                 events.push({
                     type: 'emg',
                     date: emgArrivalDateObj,
-                    text: `於${formatDateTime(emg.arrivalDT)}至本院急診，經診斷治療及留院觀察後，於${formatDateTime(emg.leaveDT || emg.arrivalDT)}離院`
+                    text: arrivalText + leaveText
                 });
             }
         }
@@ -1622,7 +1722,7 @@
         if (events.length === 1) {
             const ev = events[0];
             if (ev.type === 'emg') {
-                return `病人於${formatDateTime(emg.arrivalDT)}至本院急診，經診斷治療及留院觀察後，於${formatDateTime(emg.leaveDT || emg.arrivalDT)}離院${closingSentence('emg')}`;
+                return `病人${ev.text}${closingSentence(ev.type)}`;
             }
             return `病人因上述原因，${ev.text}${closingSentence(ev.type)}`;
         }
@@ -1676,9 +1776,17 @@
                 setDiagStatus('展開急診資料…', 'warn');
                 await expandOne('NTUHWeb1_btnEmgHistoryShowHide', '#NTUHWeb1_gvwEmgHistory tr.tableText, #NTUHWeb1_divEmgHistoryInfo');
                 try {
-                    const autoEmg = fetchEmgData(hasInpatUI ? inpat.inpatStartDate : '');
                     const manualArrival = document.getElementById('ntuh-diag-emg-arrival')?.value.trim();
-                    const manualLeave = document.getElementById('ntuh-diag-emg-leave')?.value.trim();
+                    const leaveInput = document.getElementById('ntuh-diag-emg-leave');
+                    const manualLeave = leaveInput?.value.trim();
+                    const inpatStartDate = hasInpatUI ? inpat.inpatStartDate : '';
+                    const autoEmg = hasEmgUI && !manualLeave
+                        ? await fetchEmgDataWithApproval(inpatStartDate)
+                        : fetchEmgData(inpatStartDate);
+                    if (autoEmg.usedApprovalTime && leaveInput) {
+                        leaveInput.value = autoEmg.leaveDT;
+                        setEmgLeaveNote(true);
+                    }
                     emg = { ...autoEmg };
                     emg.arrivalDT = manualArrival || autoEmg.arrivalDT;
                     emg.leaveDT = manualLeave || autoEmg.leaveDT;
@@ -1762,8 +1870,7 @@
 
             if (hasEmgUI && emg && emg.arrivalDT) {
                 const start = emg.arrivalDT.substring(0, 10).trim().replace(/-/g, '/');
-                const end = emg.leaveDate || start;
-                dateCandidates.push({ start, end });
+                dateCandidates.push({ start, end: emg.leaveDate });
             }
 
             if (hasOpdUI && opdDates.length > 0) {
@@ -1796,12 +1903,12 @@
                     if (!minDateStr || new Date(cand.start) < new Date(minDateStr)) {
                         minDateStr = cand.start;
                     }
-                    if (!maxDateStr || new Date(cand.end) > new Date(maxDateStr)) {
+                    if (cand.end && (!maxDateStr || new Date(cand.end) > new Date(maxDateStr))) {
                         maxDateStr = cand.end;
                     }
                 }
                 webStartDate = minDateStr;
-                webEndDate = maxDateStr;
+                webEndDate = maxDateStr || '';
             }
 
             if (cbxI) {
@@ -1919,6 +2026,17 @@
             #ntuh-diag-footer { padding: 10px 12px; background: #151926; border-top: 1px solid #2d3650; display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
             #ntuh-diag-discharge-row { display: none; align-items: center; gap: 8px; }
             #ntuh-diag-discharge { flex: 1; background: #0f1420; border: 1px solid #2d3650; border-radius: 6px; color: #c8d3e8; font-size: 12px; padding: 5px 8px; }
+            .ntuh-cal { background: #0f1420; border: 1px solid #2d3650; border-radius: 8px; padding: 6px; user-select: none; }
+            .ntuh-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; font-weight: 600; }
+            .ntuh-cal-nav { background: none; border: 1px solid #2d3650; border-radius: 6px; color: #c8d3e8; cursor: pointer; width: 26px; height: 22px; font-size: 13px; line-height: 1; }
+            .ntuh-cal-nav:hover { background: #2a1f3a; border-color: #9a7cdc; }
+            .ntuh-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+            .ntuh-cal-wd { font-size: 11px; color: #7a8aaa; padding: 2px 0; }
+            .ntuh-cal-wd.ntuh-cal-sun, .ntuh-cal-day.ntuh-cal-sun { color: #e07a7a; }
+            .ntuh-cal-day { border: none; background: none; color: #c8d3e8; cursor: pointer; padding: 4px 0; border-radius: 6px; font: inherit; }
+            .ntuh-cal-day:hover { background: #2a1f3a; }
+            .ntuh-cal-day.ntuh-cal-today { outline: 1px solid #9a7cdc; outline-offset: -1px; }
+            .ntuh-cal-day.ntuh-cal-sel { background: #6a3cac; color: #fff; font-weight: 600; }
             #ntuh-diag-run { flex: 1; padding: 8px 0; border: none; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600; background: #6a3cac; color: #fff; flex-shrink: 0; }
             #ntuh-diag-run:disabled { opacity: 0.5; cursor: not-allowed; }
             #ntuh-diag-preview { display: none; background: #0f1420; border: 1px solid #2d3650; border-radius: 6px; padding: 8px; font-size: 11px; max-height: 120px; overflow-y: auto; white-space: pre-wrap; color: #a8c0e8; }
@@ -1942,13 +2060,17 @@
                 <div id="ntuh-diag-emg-detail" style="display:none;flex-direction:column;gap:6px;margin-bottom:4px;">
                     <input id="ntuh-diag-emg-arrival" type="text" placeholder="急診入院 YYYY/MM/DD HH:mm" style="background:#0f1420;border:1px solid #2d3650;border-radius:6px;color:#c8d3e8;padding:5px 8px;" />
                     <input id="ntuh-diag-emg-leave" type="text" placeholder="急診離院 YYYY/MM/DD HH:mm" style="background:#0f1420;border:1px solid #2d3650;border-radius:6px;color:#c8d3e8;padding:5px 8px;" />
+                    <small id="ntuh-diag-emg-leave-note" hidden style="color:#f0a030;font-size:11px;">尚無離部時間，目前帶入核准離部時間。</small>
                 </div>
 
                 <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
                     <label><input type="checkbox" id="ntuh-diag-has-inpat" /> <span>住院</span></label>
                 </div>
 
-                <div id="ntuh-diag-discharge-row" style="display:none;align-items:center;gap:8px;"><span>出院日期</span><input id="ntuh-diag-discharge" type="text" /></div>
+                <div id="ntuh-diag-discharge-row" style="display:none;flex-direction:column;align-items:stretch;gap:6px;">
+                    <div style="display:flex;align-items:center;gap:8px;"><span>出院日期</span><input id="ntuh-diag-discharge" type="text" autocomplete="off" placeholder="YYYY/MM/DD" /></div>
+                    <div id="ntuh-diag-discharge-cal" class="ntuh-cal" style="display:none;"></div>
+                </div>
 
                 <div style="display:flex;align-items:center;gap:6px;">
                     <label><input type="checkbox" id="ntuh-diag-has-opd" /> <span>有門診</span></label>
@@ -1992,18 +2114,22 @@
         document.body.appendChild(panel);
         document.getElementById('ntuh-diag-calendar').value = 'gregorian';
         document.getElementById('ntuh-diag-discharge').value = tomorrowStr();
+        attachDatePicker(document.getElementById('ntuh-diag-discharge'), document.getElementById('ntuh-diag-discharge-cal'));
+        document.getElementById('ntuh-diag-emg-leave').addEventListener('input', () => setEmgLeaveNote(false));
 
         document.getElementById('ntuh-diag-has-emg').addEventListener('change', async function() {
             const detailEl = document.getElementById('ntuh-diag-emg-detail');
             if (this.checked) {
+                setEmgLeaveNote(false);
                 detailEl.style.display = 'flex';
                 setDiagStatus('展開急診資料…', 'warn');
                 await expandOne('NTUHWeb1_btnEmgHistoryShowHide', '#NTUHWeb1_gvwEmgHistory tr.tableText, #NTUHWeb1_divEmgHistoryInfo');
                 try {
-                    const emg = fetchEmgData();
+                    const emg = await fetchEmgDataWithApproval();
                     if (emg.arrivalDT) {
                         document.getElementById('ntuh-diag-emg-arrival').value = emg.arrivalDT;
                         document.getElementById('ntuh-diag-emg-leave').value = emg.leaveDT;
+                        setEmgLeaveNote(emg.usedApprovalTime);
                         setDiagStatus('已讀取急診日期', 'ok');
                     } else {
                         setDiagStatus('未找到急診紀錄', 'warn');
@@ -2167,9 +2293,10 @@
             setDiagStatus('自動偵測病歷中：展開急診資料…', 'warn');
             await expandOne('NTUHWeb1_btnEmgHistoryShowHide', '#NTUHWeb1_gvwEmgHistory tr.tableText, #NTUHWeb1_divEmgHistoryInfo');
             let emg = { arrivalDT: '', leaveDT: '', leaveDate: '' };
-            try { emg = fetchEmgData(inpat.inpatStartDate); } catch (e) { console.warn(e.message); }
+            try { emg = await fetchEmgDataWithApproval(inpat.inpatStartDate); } catch (e) { console.warn(e.message); }
             const emgFeedsThisStay = emgFeedsStay(emg, inpat.inpatStartDate);
             const shouldCheckEmg = !!emg.arrivalDT && (!inpat.inpatStartDate || emgFeedsThisStay);
+            setEmgLeaveNote(shouldCheckEmg && emg.usedApprovalTime);
             if (shouldCheckEmg) {
                 document.getElementById('ntuh-diag-has-emg').checked = true;
                 document.getElementById('ntuh-diag-emg-detail').style.display = 'flex';
