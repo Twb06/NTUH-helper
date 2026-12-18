@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NTUH Progress Note Filler
 // @namespace    http://tampermonkey.net/
-// @version      1.82
+// @version      1.83
 // @description  從筆記區自動解析病程筆記並填入 Progress Note / Weekly Summary 欄位，模板改為下拉選單統一管理：Duty note / Primary note 於首次使用時種入 localStorage，與使用者自訂模板一視同仁（皆可新增/編輯/刪除/匯出匯入，並可「加回預設」取回原始版本），管理視窗左側清單可拖曳調整上下順序、同步到下拉選單，選好按「填入」即自動新增 note、貼上並暫存。今日更新／填入progress／填入weekly 三鍵按下時自動抓取 primary note（免先手動抓）；填入progress/weekly 並自動點「新增Progress/Weekly」開表單、確認 PAP 展開後填入。「抓取全部data」按鈕手動觸發 data-helper 引擎，取回十一來源（生命徵象/導管/照會/飲食/護理交班筆記/今日護理紀錄/影像/藥歷/處方/檢驗），以右側區塊＋左側兩區塊（交班筆記/今日護理紀錄）呈現。筆記須符合 primary note 格式（含 [Today's Events] / [Course] / [Assessment] / [Diagnosis] / [Plans] 區塊）。需搭配 progress-note-data-helper 使用。「📥 Ditto admission note」按鈕不需 primary note：直接以 GetNoteTableContent 取回入院紀錄，臆斷→Problem、O:/Objective:→Assessment、最底下的 P:/Plan:→Plan，新增 progress 貼入 PAP 後按確認。「匯出到交班單」把 primary note 整理成交班單欄位並暫存，收集完可下載橫向 A4 的 Excel，每位病人一頁。
 // @author       潘岳彤
 // @match        https://ihisaw.ntuh.gov.tw/WebApplication/InPatient/Ward/InsertProgressNoteContent.aspx*
@@ -790,6 +790,28 @@ After the admission, the patient was in stable condition, the physical examinati
             ok: fillField('NTUHWeb1_WeeklySummaryMainTab_txbBriefSummary', briefContent)
         });
 
+        // Weekly 的 PAP 1：系統會沿用上一篇的 PAP，這裡用 primary note 的內容覆蓋
+        if (parsed.diagnosis) {
+            results.push({
+                field: 'PAP 1 — Problem',
+                ok: fillField('NTUHWeb1_WeeklySummaryMainTab_ucPAP_txbProblem1', parsed.diagnosis)
+            });
+        }
+
+        if (parsed.assessment) {
+            results.push({
+                field: 'PAP 1 — Assessment',
+                ok: fillField('NTUHWeb1_WeeklySummaryMainTab_ucPAP_txbAssessment1', parsed.assessment)
+            });
+        }
+
+        if (parsed.plans) {
+            results.push({
+                field: 'PAP 1 — Plan',
+                ok: fillField('NTUHWeb1_WeeklySummaryMainTab_ucPAP_txbPlan1', parsed.plans)
+            });
+        }
+
         if (autoConfirm) saveWeeklySummary(500);
 
         return results;
@@ -1499,7 +1521,7 @@ After the admission, the patient was in stable condition, the physical examinati
                     <button id="ntuh-filler-fill">✨ 填入 progress</button>
                     <div class="ntuh-hint">自動新增 progress，將 primary note 內容依序貼上後確認</div>
                     <button id="ntuh-filler-weekly">📅 填入weekly</button>
-                    <div class="ntuh-hint">自動新增 weekly，將 primary note 內容依序貼上後暫存</div>
+                    <div class="ntuh-hint">自動新增 weekly，貼上 Diagnosis、Brief Summary 與 PAP 的 Problem／Assessment／Plan 後暫存</div>
                     <div class="ntuh-tplrow">
                         <select id="ntuh-tpl-select"></select>
                         <button type="button" id="ntuh-tpl-fill" title="填入所選模板">填入</button>
@@ -1645,6 +1667,9 @@ After the admission, the patient was in stable condition, the physical examinati
                     setStatus('✗ Weekly 表單未出現', 'err'); return;
                 }
                 await waitPostbacksSettle(); // 等第一次新增 weekly 的延遲重繪結束，再填才不會被清空
+                if (!await ensureWeeklyPAP()) {                                     // PAP 收合時 fill 的值存不進去
+                    setStatus('✗ Weekly 的 PAP 沒有展開，請手動按「新增PAP」後再試', 'err'); return;
+                }
                 // 填入 → 驗證沒被洗掉（sentinel: txbBriefSummary 恆有 prompt 前綴）→ 穩住才確認
                 {
                     const r = await fillStable(() => fillWeeklySummary(text, false),
@@ -2694,6 +2719,16 @@ After the admission, the patient was in stable condition, the physical examinati
         const visible = () => { const el = document.getElementById(id); return !!(el && el.offsetParent !== null); };
         if (visible()) return true;
         document.getElementById('Button1')?.click(); // InsertPAPTab('progress') → 展開成可見的真 PAP
+        for (let i = 0; i < 40 && !visible(); i++) await sleep(150); // 等變可見（最多 ~6s）
+        return visible();
+    }
+
+    // Weekly 版：同樣看 PAP 1 是否「可見」，不可見就按 btnWeeklyInsertNewPAP 展開
+    async function ensureWeeklyPAP() {
+        const id = 'NTUHWeb1_WeeklySummaryMainTab_ucPAP_txbAssessment1';
+        const visible = () => { const el = document.getElementById(id); return !!(el && el.offsetParent !== null); };
+        if (visible()) return true;
+        document.getElementById('btnWeeklyInsertNewPAP')?.click();
         for (let i = 0; i < 40 && !visible(); i++) await sleep(150); // 等變可見（最多 ~6s）
         return visible();
     }
