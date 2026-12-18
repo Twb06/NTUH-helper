@@ -193,35 +193,14 @@ function main() {
         const lines = [
             '# DevTools 單檔版（自動產生，請勿手改）',
             '',
-            '本目錄由本機建置或 CI 自動產生：修改 `scripts/*.user.js` 並 push 至 `main` 後，Actions 會執行測試、重建全部單檔，並自動發布至 GitHub Releases（`devtools-latest`），不提交回 git 歷史。**請勿手動編輯本目錄任何檔案**。',
-            '',
-            '## 使用方式',
-            '',
-            '1. 在目標頁面按 **F12** 開啟 DevTools',
-            '2. 切到 **Sources → Snippets**',
-            '3. 按 **＋ New snippet**，命名後把對應 `*.devtools.js` 整個內容貼進去',
-            '4. 之後在此頁面點擊該 snippet → **Ctrl + Enter** 執行',
-            '',
-            '單檔已內含 `GM_*` 相容層（localStorage 版本的值儲存、`window.open` 開分頁、`fetch` 版請求）以及腳本所需的 `@require`／`@resource` 相依檔案，因此不需安裝 Tampermonkey。',
-            '',
-            '## 各腳本狀態',
+            '由建置工具產生並發布至 `devtools-latest` Release，不進 git；要改請改 `scripts/*.user.js`。使用方式見主 README「方法二：DevTools Snippet」，建置流程見 `CONTRIBUTING.md`。',
             '',
             '| 檔案 | 大小 | 跨來源 GM_xmlhttpRequest |',
             '|---|---|---|',
             ...results.filter(result => !result.error).map(result =>
                 `| ${result.outName} | ${result.sizeKb} KB | ${result.risky.length && result.usesGmRequest ? '⚠ ' + result.risky.join(', ') : '—'} |`),
             '',
-            '> **限制**：`GM_xmlhttpRequest` 以 `fetch` 實作，跨來源請求會被 CORS 阻擋；標示 ⚠ 的腳本在 DevTools 模式下該功能會失效（腳本應自行跳過並提示，不可靜默失敗）。',
-            '> 表格中的網域取自腳本的 `@connect` 宣告，其中可能包含選用性資源（例如 PDF worker），該部分在 DevTools 模式同樣無法取得，但不影響主要流程。',
-            '',
-            '## 本地重建',
-            '',
-            '```bash',
-            'npm run build:devtools                         # 重建全部單檔、管理器與 README',
-            'node tools/test-diagcertificate.js             # 回歸測試',
-            'node tools/build-devtools-inject.js --all      # 只重建本目錄全部單檔',
-            'node tools/build-devtools-inject.js scripts/foo.user.js   # 只建單一腳本',
-            '```'
+            '> ⚠ 的跨來源請求在 DevTools 模式會被 CORS 阻擋（腳本應跳過並提示）；網域取自 `@connect`，可能含選用資源（如 PDF worker）。'
         ];
         fs.writeFileSync(path.join(OUT_DIR, 'README.md'), lines.join('\n') + '\n', 'utf8');
         console.log(`\n已寫入 ${path.join(OUT_DIR, 'README.md')}`);

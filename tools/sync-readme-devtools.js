@@ -13,28 +13,17 @@ const END = '<!-- DEVTOOLS-SYNC:END -->';
 const blobBase = 'https://github.com/Twb06/NTUH-helper/releases/download/devtools-latest/';
 
 function buildBlock(manifest) {
-    const limited = manifest.filter(item => item.crossOriginHosts.length > 0);
     const totalKb = manifest.reduce((sum, item) => sum + item.sizeKb, 0).toFixed(1);
-    const lines = [
-        `> 以下連結指向 [\`devtools-latest\` Release](https://github.com/Twb06/NTUH-helper/releases/tag/devtools-latest)（依 \`manifest.json\` 產生，共 ${manifest.length} 支、合計約 ${totalKb} KB）。`,
+    // 跨來源受影響功能的說明寫在 README 手寫的「跨來源功能限制」表，這裡只列網域，避免重複。
+    return [
+        `> 以下連結指向 [\`devtools-latest\` Release](https://github.com/Twb06/NTUH-helper/releases/tag/devtools-latest)（對應 \`main\` 分支，共 ${manifest.length} 支、合計約 ${totalKb} KB）。`,
         '',
         '| 單檔 | 大小 | 跨來源限制 |',
         '|---|---|---|',
         ...manifest.map(item =>
             `| [\`${item.file}\`](${blobBase}${item.file}) | ${item.sizeKb} KB | ${item.crossOriginHosts.length ? '⚠ ' + item.crossOriginHosts.join(', ') : '—'} |`),
         ''
-    ];
-    if (limited.length > 0) {
-        lines.push(
-            `**在 DevTools 模式下會失去跨來源功能的腳本（${limited.length} 支）**：`,
-            '',
-            ...limited.map(item => `- \`${item.source.replace(/\.user\.js$/, '')}\`（跨來源網域：${item.crossOriginHosts.join(', ')}）`),
-            '',
-            '> 這些腳本在 DevTools 模式會跳過該部分功能並於畫面提示；若必須使用，請改用 Tampermonkey 模式。',
-            ''
-        );
-    }
-    return lines.join('\n');
+    ].join('\n');
 }
 function main() {
     const manifest = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
